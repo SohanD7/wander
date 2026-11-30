@@ -33,6 +33,8 @@ interface Member {
 interface Invite {
   title: string
   verified: boolean
+  /** This browser already holds a view-only guest session for the trip. */
+  guest?: boolean
   name?: string
   members: Member[]
 }
@@ -73,7 +75,11 @@ interface Board {
   paid: Record<string, boolean>
   activity: FeedItem[]
   viewerName?: string
+  /** View-only guest: every edit is refused by the server. */
+  guest?: boolean
 }
+
+const GUEST_TIP = 'Guests can look around but can’t make changes. Claim your number from the group chat to edit.'
 
 const trip = location.pathname.split('/')[2]
 async function api(action: string, payload?: unknown) {
@@ -188,7 +194,8 @@ function Welcome() {
 }
 function Claim() {
   const [info, setInfo] = useState<Invite>(),
-    [stage, step] = useState<'pick' | 'code' | 'name'>('pick')
+    [stage, step] = useState<'pick' | 'code' | 'name' | 'guest'>('pick'),
+    [understood, setUnderstood] = useState(false)
   const [selected, select] = useState(''),
     [code, setCode] = useState(''),
     [challenge, setChallenge] = useState('')
@@ -260,6 +267,11 @@ function Claim() {
           onSubmit={(e) => {
             e.preventDefault()
             void run(async () => {
+              if (stage === 'guest') {
+                await api('guest', { understood: true })
+                location.replace('/t/' + trip)
+                return
+              }
               if (stage === 'pick') await send()
               if (stage === 'code') {
                 const r = await api('verify', { challenge, code })
@@ -280,7 +292,9 @@ function Claim() {
           )}
           <p>{info?.title || 'Wander'} · invited from your group chat</p>
           <h1>
-            {stage === 'pick'
+            {stage === 'guest'
+              ? 'Join as a guest?'
+              : stage === 'pick'
               ? 'Which number is yours?'
               : stage === 'code'
                 ? error.includes('doesn’t match')
@@ -288,11 +302,29 @@ function Claim() {
                   : 'We sent you a message'
                 : 'You’re in! What’s your name?'}
           </h1>
+          {stage === 'guest' && (
+            <>
+              <p>Guests can see the whole trip — the canvas, plan and budget — and follow along live.</p>
+              <p>
+                <b>Guests can’t change anything.</b> Only people in the group chat can edit, by claiming their
+                number. You can claim yours any time from the trip.
+              </p>
+              <label className="claim-confirm">
+                <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
+                <span>I understand that as a guest I can view this trip but can’t change it.</span>
+              </label>
+            </>
+          )}
           {stage === 'pick' && (
             <>
               <p>
                 Pick your number from the group chat and we’ll text you a code to make sure it’s really you.
               </p>
+              {info?.guest && (
+                <p>
+                  You’re already viewing this trip as a guest. <a href={'/t/' + trip}>Back to the trip</a>
+                </p>
+              )}
               <fieldset disabled={busy}>
                 <legend>Numbers in the group chat</legend>
                 {!info && !error && <p>Loading numbers…</p>}
@@ -324,6 +356,19 @@ function Claim() {
                   </label>
                 ))}
               </fieldset>
+              <div className="claim-links">
+                <button
+                  type="button"
+                  disabled={busy || !info}
+                  onClick={() => {
+                    fail('')
+                    setUnderstood(false)
+                    step('guest')
+                  }}
+                >
+                  Don’t see your number? Join as a guest
+                </button>
+              </div>
             </>
           )}
           {stage === 'code' && (
@@ -375,7 +420,7 @@ function Claim() {
           )}
           {error && <p role="alert">{error}</p>}
           <footer>
-            {stage === 'code' && (
+            {(stage === 'code' || stage === 'guest') && (
               <Button variant="ghost" type="button" disabled={busy} onClick={back}>
                 Back
               </Button>
@@ -386,13 +431,16 @@ function Claim() {
               disabled={
                 busy ||
                 (stage === 'pick' && !member) ||
+                (stage === 'guest' && !understood) ||
                 (stage === 'code' && code.length !== 6) ||
                 (stage === 'name' && !name.trim())
               }
             >
               {busy
                 ? 'One moment…'
-                : stage === 'pick'
+                : stage === 'guest'
+                  ? 'View as guest'
+                  : stage === 'pick'
                   ? 'Text me a code'
                   : stage === 'code'
                     ? error.includes('doesn’t match')
@@ -462,9 +510,14 @@ function Canvas() {
       ws?.close()
     }
   }, [])
-  const mutate = (values: Record<string, unknown>) => api('edit', values).catch((e) => fail(e.message))
+  const guest = !!board?.guest
+  // Guests never reach the server's edit routes from the UI (the server refuses them anyway).
+  const mutate = (values: Record<string, unknown>) =>
+    guest ? Promise.resolve(fail(GUEST_TIP)) : api('edit', values).catch((e) => fail(e.message))
   const edit = (card: string, item: string, selected: boolean) =>
-    api('edit', { card, item, selected }).catch((e) => fail(e.message))
+    guest ? Promise.resolve(fail(GUEST_TIP)) : api('edit', { card, item, selected }).catch((e) => fail(e.message))
+  const write = (values: Record<string, unknown>) =>
+    guest ? Promise.reject(new Error(GUEST_TIP)) : api('edit', values)
   return (
     <main className="flex h-dvh flex-col bg-sun">
       <TripHeader>
@@ -474,10 +527,16 @@ function Canvas() {
         <a href="/" aria-label="wander home" className="hidden shrink-0 sm:block">
           <Pin size={40} />
         </a>
-        <TripName
-          name={board?.title || 'Trip canvas'}
-          onRename={(value) => void mutate({ action: 'rename-trip', value })}
-        />
+        {guest ? (
+          <h1 className="truncate px-2 text-lg font-semibold lowercase sm:text-xl" title={GUEST_TIP}>
+            {board?.title || 'Trip canvas'}
+          </h1>
+        ) : (
+          <TripName
+            name={board?.title || 'Trip canvas'}
+            onRename={(value) => void mutate({ action: 'rename-trip', value })}
+          />
+        )}
         <WorkspaceTabs tab={tab} />
         <div className="ml-auto flex items-center gap-1 sm:gap-3">
           <span
@@ -502,7 +561,7 @@ function Canvas() {
                 />
               ))}
           </div>
-          {invite && <InvitePopover tripId={trip} invitation={invite} />}
+          {invite && !guest && <InvitePopover tripId={trip} invitation={invite} />}
           {board && <ActivityPopover feed={board.activity} members={board.members} />}
           <button
             onClick={async () => {
@@ -514,6 +573,16 @@ function Canvas() {
           </button>
         </div>
       </TripHeader>
+      {guest && (
+        <div className="claim-guest-banner" role="status">
+          <span>
+            <b>Viewing as guest.</b> You can look around, but only people in the group chat can make changes.
+          </span>
+          <button type="button" onClick={() => location.assign(invite || '/')}>
+            Claim my number to edit
+          </button>
+        </div>
+      )}
       {welcome && (
         <button className="claim-welcome" onClick={() => setWelcome('')}>
           {welcome} ×
@@ -521,6 +590,8 @@ function Canvas() {
       )}
       {error && <p role="alert">{error}</p>}
       <div className="relative min-h-0 flex-1">
+        {/* `disabled` switches off every input and button inside for guests; `contents` keeps layout. */}
+        <fieldset disabled={guest} title={guest ? GUEST_TIP : undefined} className="contents">
         {board &&
           (tab === 'plan' ? (
             <PlanView
@@ -541,14 +612,15 @@ function Canvas() {
               activeIds={board.budget.rows.map((row) => row.id)}
               plannedCosts={board.budget.plannedCosts}
               actions={{
-                addExpense: (expense) => api('edit', { action: 'add-expense', ...expense }),
-                editExpense: (id, expense) => api('edit', { action: 'edit-expense', id, ...expense }),
+                addExpense: (expense) => write({ action: 'add-expense', ...expense }),
+                editExpense: (id, expense) => write({ action: 'edit-expense', id, ...expense }),
                 removeExpense: (id) => void mutate({ action: 'remove-expense', id }),
                 togglePaid: (key) => void mutate({ action: 'settle', key, selected: !board.paid[key] }),
               }}
             />
           ) : (
             <TripSpaceSurface
+              readOnly={guest ? GUEST_TIP : undefined}
               onAi={() => setPlanning(true)}
               extra={
                 <PlanningPanel
@@ -639,7 +711,7 @@ function Canvas() {
                       })}
                     </ul>
                   )}
-                  {(w.items || w.options) && (
+                  {(w.items || w.options) && !guest && (
                     <form
                       className="flex gap-2"
                       onSubmit={(e) => {
@@ -693,16 +765,16 @@ function Canvas() {
                       data={board.budget}
                       viewerId={board.viewerId}
                       savePersonal={(value) =>
-                        api('edit', {
+                        write({
                           action: 'budget',
                           card: w.id,
                           currency: value.currency,
                           value: amountText(value).slice(4),
                         })
                       }
-                      clearPersonal={() => api('edit', { action: 'clear-budget', card: w.id })}
+                      clearPersonal={() => write({ action: 'clear-budget', card: w.id })}
                       saveTarget={(value) =>
-                        api('edit', {
+                        write({
                           action: 'budget-target',
                           card: w.id,
                           currency: value.currency,
@@ -778,6 +850,7 @@ function Canvas() {
               )}
             />
           ))}
+        </fieldset>
       </div>
       <WorkspaceTabs tab={tab} mobile />
     </main>

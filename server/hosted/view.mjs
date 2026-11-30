@@ -2,11 +2,15 @@ import { checklistItems } from '../../src/collab/checklists.mjs'
 import { budgetRows, expenseParticipants, tripFinances } from '../../src/collab/pilot-budget.mjs'
 import { savedPlaceRows, validLocation, parseMapLink } from '../../src/collab/pilot-places.mjs'
 import { pollWaiting } from '../../src/collab/poll-deadline.mjs'
-export function boardView(doc, identity) {
+// Guests see first names exactly as members do, but never any part of a phone number
+// (members see "Member 0101" for an unnamed number; guests see "Trip member").
+export function boardView(doc, identity, { guest = false } = {}) {
   const map = (key) => doc.getMap(key)
   const member = (id, fallback) => {
     const name = map('members').get(id)?.name ?? fallback
-    return !name ? 'Trip member' : /^\+\d+$/.test(name) ? 'Member ' + name.slice(-4) : name
+    if (!name) return 'Trip member'
+    if (guest && /\d{3,}/.test(name)) return 'Trip member'
+    return /^\+\d+$/.test(name) ? 'Member ' + name.slice(-4) : name
   }
   const cards = [...map('widgets').values()].map((w) => {
     const base = { id: w.id, type: w.type, z: w.z ?? 1, x: w.x, y: w.y, w: w.w, h: w.h }

@@ -94,7 +94,10 @@ export function TripSpaceSurface<W extends Geometry>({
   cursors,
   onAi,
   extra,
+  readOnly,
 }: {
+  /** When set, the canvas is view-only and this text explains why (shown as a tooltip). */
+  readOnly?: string
   widgets: W[]
   actions: SurfaceActions
   renderBody: (widget: W) => ReactNode
@@ -134,16 +137,17 @@ export function TripSpaceSurface<W extends Geometry>({
         >
           <DndContext sensors={sensors} onDragEnd={onDragEnd} modifiers={[snapToGrid]}>
             {widgets.map((w) => (
-              <DraggableWidget key={w.id} w={w} draggable={desktop} actions={actions}>
+              <DraggableWidget key={w.id} w={w} draggable={desktop} locked={!!readOnly} actions={actions}>
                 {renderBody(w)}
               </DraggableWidget>
             ))}
           </DndContext>
           {desktop && cursors}
-          {widgets.length === 0 && <Empty onAi={onAi} />}
+          {widgets.length === 0 && <Empty onAi={readOnly ? undefined : onAi} />}
         </div>
       </div>
 
+      {!readOnly && (
       <div className="pointer-events-none absolute inset-x-0 bottom-4 z-40 flex justify-center px-3">
         <div className="pointer-events-auto flex items-center gap-1 rounded-pill bg-cream p-1.5 shadow-float">
           {ADD.map((a) => (
@@ -159,7 +163,8 @@ export function TripSpaceSurface<W extends Geometry>({
           ))}
         </div>
       </div>
-      {onAi && (
+      )}
+      {onAi && !readOnly && (
         <button
           type="button"
           onClick={onAi}
@@ -190,17 +195,20 @@ const snapToGrid = ({ transform }: { transform: { x: number; y: number; scaleX: 
 function DraggableWidget({
   w,
   draggable,
+  locked,
   actions,
   children,
 }: {
   w: Geometry
   draggable: boolean
+  /** View-only: keep the card's position but remove drag, resize and delete. */
+  locked?: boolean
   actions: SurfaceActions
   children: ReactNode
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: w.id,
-    disabled: !draggable,
+    disabled: !draggable || locked,
   })
   const box = useRef<HTMLElement | null>(null)
   // live size while the corner handle is held; committed (snapped) to the shared doc on release
@@ -255,17 +263,17 @@ function DraggableWidget({
           {...listeners}
           {...attributes}
           aria-label="drag widget"
-          className={`-ml-1 rounded-full px-1 text-ink/35 touch-none ${draggable ? 'cursor-grab active:cursor-grabbing' : 'hidden'}`}
+          className={`-ml-1 rounded-full px-1 text-ink/35 touch-none ${draggable && !locked ? 'cursor-grab active:cursor-grabbing' : 'hidden'}`}
         >
           ⋮⋮
         </button>
-        <button
+        {!locked && <button
           onClick={() => actions.removeWidget(w.id)}
           aria-label="delete widget"
           className="ml-auto rounded-full p-1 text-ink/40 opacity-100 hover:bg-ink/10 hover:text-ink sm:opacity-0 sm:group-hover:opacity-100"
         >
           <Icon name="close" size={16} />
-        </button>
+        </button>}
       </div>
       {w.type === 'map' || w.type === 'budget' ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-auto">{children}</div>
@@ -274,7 +282,7 @@ function DraggableWidget({
           {children}
         </ScaleToFit>
       )}
-      {draggable && (
+      {draggable && !locked && (
         <button
           onPointerDown={startResize}
           aria-label="resize widget"

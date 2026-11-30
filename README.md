@@ -27,6 +27,8 @@ npm test                        # includes a two-client sync + restart-persisten
 
 **Hosted Wander** runs on the existing free Render service from `main` with a direct Neon PostgreSQL connection. Create a trip in an allowed iMessage group, open its invitation and verify your number to enter the shared canvas. The [hosted rollout guide](docs/ZEROSETTLE_PILOT.md#hosted-group-trips-and-verified-claims) covers server settings, history import, health checks and webhook cutover.
 
+**Guests.** Someone with the invite link who isn't in the group chat can choose *Don't see your number? Join as a guest* on the number picker. After confirming that guests can view but not change anything, they get a separate, view-only guest session (`wander_guest_session`, 7 days). It never creates or claims a `wander_member`. The server refuses every write route for guests (`403`). The live channel streams the board to them and drops anything they send. Their view never includes phone digits: unnamed numbers show as "Trip member". A banner offers *Claim my number to edit*; verifying a number ends the guest session and upgrades the browser to a member session. Guest sessions are rate limited to 5 per browser and 60 per trip per hour.
+
 The local demo uses the same Dockerfile in filesystem mode. For a split local deployment, set `VITE_SYNC_URL` to its WebSocket endpoint at build time.
 
 Local demo limits: anyone with a trip link can edit it (that's the invite model), there's no rate limiting, and state is one JSON-ish file per trip on one machine — fine for demos and a few dozen concurrent users, not for scale.

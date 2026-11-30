@@ -212,3 +212,37 @@
     animation: none;
   }
 }
+
+/* Guest confirmation checkbox and the persistent read-only banner. */
+.claim-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: 1rem;
+  background: rgb(255 255 255 / 0.7);
+  font-weight: 600;
+}
+.claim-confirm input {
+  margin-top: 0.2rem;
+  accent-color: var(--color-sunset);
+}
+.claim-guest-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.6rem 1rem;
+  background: var(--color-cream);
+  border-bottom: 2px solid var(--color-sea);
+  font-size: 0.875rem;
+}
+.claim-guest-banner button {
+  border-radius: 999px;
+  padding: 0.35rem 0.9rem;
+  background: var(--color-sunset);
+  color: var(--color-cream);
+  font-weight: 600;
+}

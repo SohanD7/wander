@@ -15,7 +15,7 @@ import { sendZeroSettleText } from '../zerosettle-ack.mjs'
 import { editCanvas } from './edits.mjs'
 import { database } from './database.mjs'
 import { hostedDatabaseUrl } from './connection.mjs'
-import { claims, token, problem } from './claim.mjs'
+import { claims, token, problem, GUEST_TTL } from './claim.mjs'
 import { boardView } from './view.mjs'
 
 async function bytes(req) {
@@ -43,6 +43,8 @@ const cookie = (req, key) =>
 const mask = (h) =>
   h.startsWith('+1') && h.length === 12 ? '(' + h.slice(2, 5) + ') •••-' + h.slice(-4) : '••• ' + h.slice(-4)
 const provider = 'https://portal.zerosettle.io/api/imessage'
+export const GUEST_READ_ONLY =
+  'Guests can view this trip but can’t change it. Claim your number from the group chat to edit.'
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 export async function startHosted(opts = {}) {
   const env = opts.env ?? process.env,
@@ -248,13 +250,22 @@ export async function startHosted(opts = {}) {
     if (e) syncNames(t, e)
   }
   const sessionName = (t) => 'wander_s_' + t.id
+  const guestName = (t) => 'wander_g_' + t.id
+  // A live viewer is either a verified member or a read-only guest.
+  const stillAllowed = (c) =>
+    c.guest ? !!claim.guestSession(c.cookie, c.t.id) : !!claim.session(c.cookie, c.t.id)?.name
   function push(c) {
     try {
       if (c.ws.readyState !== 1) return
-      const m = claim.session(c.cookie, c.t.id)
-      if (!m || !m.name) return c.ws.close(1008)
-      const online = [...new Set([...channels.get(c.t.id)].map((peer) => peer.identity))]
-      c.ws.send(JSON.stringify({ ...boardView(engine(c.t).room.doc, zeroSettleSenderId(m.handle)), online }))
+      if (!stillAllowed(c)) return c.ws.close(1008)
+      const m = !c.guest && claim.session(c.cookie, c.t.id)
+      const online = [
+        ...new Set([...channels.get(c.t.id)].filter((peer) => !peer.guest).map((peer) => peer.identity)),
+      ]
+      const view = c.guest
+        ? { ...boardView(engine(c.t).room.doc, null, { guest: true }), guest: true }
+        : boardView(engine(c.t).room.doc, zeroSettleSenderId(m.handle))
+      c.ws.send(JSON.stringify({ ...view, online }))
     } catch {
       c.ws.close(1011)
     }
@@ -465,12 +476,12 @@ export async function startHosted(opts = {}) {
         return json({ path: '/t/' + id }, 201)
       }
       const route = new RegExp(
-        '^/api/trip/(' + uuid + ')/(invite|challenge|verify|name|canvas|edit|logout)$',
+        '^/api/trip/(' + uuid + ')/(invite|challenge|verify|guest|name|canvas|edit|logout)$',
       ).exec(pathname)
       if (route) {
         const t = lookup(route[1]),
           action = route[2]
-        if (!t || (t.line === 'manual' && ['invite', 'challenge', 'verify'].includes(action)))
+        if (!t || (t.line === 'manual' && ['invite', 'challenge', 'verify', 'guest'].includes(action)))
           throw problem(404, 'Trip unavailable')
         if (
           req.method === 'POST' &&
@@ -481,15 +492,18 @@ export async function startHosted(opts = {}) {
           throw problem(405, 'Unsupported method')
         const body = req.method === 'POST' ? parse(await bytes(req)) : {}
         if (!body || typeof body !== 'object' || Array.isArray(body)) throw problem(400, 'Invalid request')
-        const sess = cookie(req, sessionName(t))
+        const sess = cookie(req, sessionName(t)),
+          guestCookie = cookie(req, guestName(t))
         if (
-          ['invite', 'challenge', 'verify'].includes(action) &&
+          ['invite', 'challenge', 'verify', 'guest'].includes(action) &&
           req.headers['x-wander-invite'] !== claim.invitation(t.id)
         )
           throw problem(403, 'Open the group invitation.')
+        const guest = !claim.session(sess, t.id) && claim.guestSession(guestCookie, t.id)
         if (
-          !['invite', 'challenge', 'verify', 'logout'].includes(action) &&
-          !claim.session(cookie(req, sessionName(t)), t.id)
+          !['invite', 'challenge', 'verify', 'guest', 'logout'].includes(action) &&
+          !claim.session(sess, t.id) &&
+          !guest
         )
           throw problem(401, 'Verify your number to open this trip.')
         if (action !== 'logout') await refresh(t)
@@ -503,6 +517,7 @@ export async function startHosted(opts = {}) {
           return json({
             title: engine(t).room.doc.getMap('meta').get('name') || t.title,
             verified: !!me,
+            guest: !me && !!guest,
             name: me?.name,
             members: members(t)
               .filter((m) => m.handle.startsWith('+'))
@@ -519,8 +534,41 @@ export async function startHosted(opts = {}) {
           if (action === 'challenge') return json(await claim.challenge(t, browser, body.picker))
           if (!/^\d{6}$/.test(body.code)) throw problem(400, 'Enter six digits.')
           const session = claim.verify(t, browser, body.challenge, body.code)
-          res.setHeader('set-cookie', cookieValue(sessionName(t), session, 2592000))
+          // Claiming a number upgrades a guest: the view-only session ends here.
+          const cookies = [cookieValue(sessionName(t), session, 2592000)]
+          if (guestCookie) {
+            claim.endGuest(guestCookie)
+            cookies.push(cookieValue(guestName(t), '', 0))
+            for (const c of channels.get(t.id) ?? []) if (c.cookie === guestCookie) c.ws.close(1008)
+          }
+          res.setHeader('set-cookie', cookies)
           return json({ name: claim.session(session, t.id).name })
+        }
+        if (action === 'guest') {
+          if (!browser) throw problem(400, 'Open the invitation again.')
+          if (body.understood !== true)
+            throw problem(400, 'Please confirm that guests can view the trip but can’t change it.')
+          if (me) return json({ ok: true, member: true })
+          const session = claim.startGuest(t, browser)
+          res.setHeader('set-cookie', cookieValue(guestName(t), session, GUEST_TTL / 1000))
+          return json({ ok: true })
+        }
+        if (!me && guest) {
+          if (action === 'logout') {
+            claim.endGuest(guestCookie)
+            res.setHeader('set-cookie', cookieValue(guestName(t), '', 0))
+            for (const c of channels.get(t.id) ?? []) if (c.cookie === guestCookie) c.ws.close(1008)
+            return json({ ok: true })
+          }
+          if (action === 'canvas')
+            return json({
+              ...boardView(engine(t).room.doc, null, { guest: true }),
+              guest: true,
+              invite: invite(t),
+              viewerName: 'Guest',
+            })
+          // Every write route is refused for guests, whatever the action.
+          throw problem(403, GUEST_READ_ONLY)
         }
         if (!me) throw problem(401, 'Verify your number to open this trip.')
         if (action === 'logout') {
@@ -561,7 +609,11 @@ export async function startHosted(opts = {}) {
       const canvas = new RegExp('^/t/(' + uuid + ')/?$').exec(pathname)
       if (canvas) {
         const t = lookup(canvas[1])
-        if (!t || !claim.session(cookie(req, sessionName(t)), t.id)?.name)
+        if (
+          !t ||
+          (!claim.session(cookie(req, sessionName(t)), t.id)?.name &&
+            !claim.guestSession(cookie(req, guestName(t)), t.id))
+        )
           throw problem(401, 'Open your group invitation to verify this device.')
       }
       const asset = /^\/assets\/[\w.-]+$/.test(pathname)
@@ -603,7 +655,7 @@ export async function startHosted(opts = {}) {
         if (!first) continue
         try {
           await refresh(first.t)
-          for (const c of clients) if (!claim.session(c.cookie, c.t.id)) c.ws.close(1008)
+          for (const c of clients) if (!stillAllowed(c)) c.ws.close(1008)
         } catch {
           for (const c of clients) c.ws.close(1013)
         }
@@ -620,16 +672,27 @@ export async function startHosted(opts = {}) {
       const match = new RegExp('^/live/(' + uuid + ')$').exec(req.url)
       const t = match && lookup(match[1])
       if (!t || req.headers.origin !== origin) throw Error()
-      const secret = cookie(req, sessionName(t))
-      if (!claim.session(secret, t.id)?.name) throw Error()
+      let secret = cookie(req, sessionName(t)),
+        guest = false
+      if (!claim.session(secret, t.id)?.name) {
+        secret = cookie(req, guestName(t))
+        guest = !!claim.guestSession(secret, t.id)
+        if (!guest) throw Error()
+      }
       await refresh(t)
-      const verified = claim.session(secret, t.id)
-      if (!verified?.name) throw Error()
+      const verified = !guest && claim.session(secret, t.id)
+      if (!guest && !verified?.name) throw Error()
       sockets.handleUpgrade(req, socket, head, (ws) => {
-        const c = { ws, t, cookie: secret, identity: zeroSettleSenderId(verified.handle) }
+        const c = guest
+          ? { ws, t, cookie: secret, guest: true, identity: 'guest' }
+          : { ws, t, cookie: secret, identity: zeroSettleSenderId(verified.handle) }
         if (!channels.has(t.id)) channels.set(t.id, new Set())
         channels.get(t.id).add(c)
-        ws.on('message', () => ws.close(1008))
+        // The live channel is server-push only. A member sending anything is a protocol error;
+        // a guest's messages are dropped so the read-only view keeps streaming.
+        ws.on('message', () => {
+          if (!guest) ws.close(1008)
+        })
         ws.on('error', () => ws.terminate())
         const peers = channels.get(t.id)
         ws.on('close', () => {

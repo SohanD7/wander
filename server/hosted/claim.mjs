@@ -2,6 +2,10 @@ import { randomUUID, randomInt, randomBytes, createHmac, timingSafeEqual } from 
 import { sendZeroSettleText } from '../zerosettle-ack.mjs'
 export const token = () => randomBytes(32).toString('base64url')
 export const problem = (status, message) => Object.assign(new Error(message), { status })
+export const GUEST_TTL = 7 * 86400000
+const GUEST_WINDOW = 3600000,
+  GUEST_PER_BROWSER = 5,
+  GUEST_PER_TRIP = 60
 export function claims({ query, key, transport, config, clock = Date.now }) {
   const hash = (type, value) =>
     createHmac('sha256', key)
@@ -110,7 +114,46 @@ export function claims({ query, key, transport, config, clock = Date.now }) {
     ])
     return cookie
   }
+  // Guests hold a separate, view-only session. It never touches wander_member.
+  function guestSession(cookie, trip) {
+    if (!cookie) return null
+    const g = query('SELECT trip FROM wander_guest_session WHERE digest=$1 AND trip=$2 AND expires>$3', [
+      hash('guest', cookie),
+      trip,
+      clock(),
+    ])[0]
+    return g ? { guest: true, trip: g.trip } : null
+  }
+  function startGuest(trip, browser) {
+    const now = clock(),
+      binding = hash('browser', browser)
+    query('DELETE FROM wander_guest_session WHERE expires<$1 AND created<$2', [now, now - GUEST_WINDOW])
+    const recent = query('SELECT browser,trip FROM wander_guest_session WHERE created>$1 AND (browser=$2 OR trip=$3)', [
+      now - GUEST_WINDOW,
+      binding,
+      trip.id,
+    ])
+    if (
+      recent.filter((g) => g.browser === binding).length >= GUEST_PER_BROWSER ||
+      recent.filter((g) => g.trip === trip.id).length >= GUEST_PER_TRIP
+    )
+      throw problem(429, 'Lots of guests joined just now. Please try again in a little while.')
+    const cookie = token()
+    query('INSERT INTO wander_guest_session VALUES($1,$2,$3,$4,$5)', [
+      hash('guest', cookie),
+      trip.id,
+      binding,
+      now,
+      now + GUEST_TTL,
+    ])
+    return cookie
+  }
+  const endGuest = (cookie) =>
+    cookie && query('UPDATE wander_guest_session SET expires=0 WHERE digest=$1', [hash('guest', cookie)])
   return {
+    guestSession,
+    startGuest,
+    endGuest,
     issueSession,
     invitation,
     session,
