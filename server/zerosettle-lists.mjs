@@ -88,14 +88,16 @@ export function createPilotLists({ config, roomForTrip, persistNow, fetchImpl })
       const hash = crypto.createHash('sha256').update(messageId).digest('hex').slice(0, 24)
       const entries = additions.map((text, i) => ({ id: `c_${hash}_${i}`, text }))
       appendChecklistItems(doc, w, entries)
-      const summary = entries.length ? `Added ${entries.length} item${entries.length === 1 ? '' : 's'} to ${w.title}.` : ''
+      const what = entries.length === 1 && chars(entries[0].text) <= 48
+        ? entries[0].text : `${entries.length} item${entries.length === 1 ? '' : 's'}`
+      const summary = entries.length ? `Added ${what} to ${w.title}.` : ''
       const repeated = duplicates.length ? `${entries.length ? ' Already present:' : `Already in ${w.title}:`} ${duplicates.slice(0, 3).map((text) => chars(text) > 60 ? [...text].slice(0, 57).join('') + '…' : text).join(', ')}${duplicates.length > 3 ? ` (+${duplicates.length - 3} more)` : ''}.` : ''
       return { changed: entries.length > 0, widgetId: w.id, itemIds: entries.map((i) => i.id), reply: summary + repeated + (!entries.length ? ` Add ${duplicates.length === 1 ? 'a different item' : 'different items'}.` : '') }
     }
     if (!itemMatches[0].length) return fail(`I couldn’t find ‘${items[0]}’ in ${w.title}. To add it:\n@Wanda add to ${w.title} | ${items[0]}`)
     const item = itemMatches[0][0], checks = doc.getMap('checks'), key = `${w.id}|${item.id}`, complete = action === 'done', was = !!checks.get(key)
     if (was !== complete) checks.set(key, complete)
-    return { changed: was !== complete, widgetId: w.id, itemIds: [item.id], reply: was === complete ? `${item.text} is already ${complete ? 'complete' : 'incomplete'} in ${w.title}.` : `${complete ? 'Completed' : 'Reopened'} ${item.text} in ${w.title}.` }
+    return { changed: was !== complete, widgetId: w.id, itemIds: [item.id], reply: was === complete ? `${item.text} is already ${complete ? 'checked off' : 'unchecked'} in ${w.title}.` : `${complete ? 'Checked off' : 'Unchecked'} ${item.text} in ${w.title}.` }
   }
   function command({ messageId, senderId, senderHandle, text }, parsed, onApplied) {
     const r = room(); if (!usable(r)) return { status: 404, body: { error: 'trip not found' } }

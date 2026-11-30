@@ -6,6 +6,7 @@ import {
   parseBudgetAmount,
   tripFinances,
   type Preference,
+  type PlannedCost,
   type TripFinances,
 } from '../../collab/pilot-budget.mjs'
 import { Button } from '../../components/ui/Button'
@@ -14,6 +15,7 @@ import { MoneyFields } from '../budget/MoneyFields'
 
 export interface BudgetCardData extends TripFinances {
   rows: ReturnType<typeof budgetRows>
+  plannedCosts?: PlannedCost[]
 }
 
 export function PilotBudgetBody() {
@@ -125,7 +127,7 @@ export function PilotBudgetView({
       </div>
       {openExpenses && (
         <button className="text-xs font-semibold underline" onClick={openExpenses}>
-          See expenses
+          {data.plannedCosts?.length ? 'See estimates and expenses' : 'See expenses'}
         </button>
       )}
       {editing && (

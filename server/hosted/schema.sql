@@ -20,5 +20,14 @@ CREATE TABLE IF NOT EXISTS wander_reply (
  trip uuid REFERENCES wander_trip, message text NOT NULL, state text NOT NULL,
  PRIMARY KEY(trip,message)
 );
+CREATE TABLE IF NOT EXISTS wander_pretrip_reply (
+ scope text NOT NULL, line text NOT NULL, chat text NOT NULL, message text NOT NULL,
+ state text NOT NULL, body text NOT NULL,
+ PRIMARY KEY(scope,line,chat,message)
+);
 
 ALTER TABLE wander_member ADD COLUMN IF NOT EXISTS imported_name text;
+
+CREATE TABLE IF NOT EXISTS wander_model_quota (
+ day date PRIMARY KEY, requests integer NOT NULL
+);

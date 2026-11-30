@@ -43,44 +43,48 @@ export function saveExpense(doc, details, existing) {
   return id
 }
 
+export function addWorkspaceDay(doc, title = 'new day', number) {
+  const days = doc.getMap('days')
+  const id = randomUUID()
+  const n = number ?? 1 + Math.max(0, ...[...days.values()].map((day) => day.n))
+  days.set(id, { id, n, title: fieldText(title, 200), date: 'day ' + n })
+  return id
+}
+
+export function addWorkspaceStop(doc, dayId, stop) {
+  if (
+    !doc.getMap('days').has(dayId) ||
+    !['pin', 'food', 'coffee', 'camera', 'mountain', 'car', 'home', 'ticket'].includes(stop.icon)
+  )
+    throw problem(400, 'Choose a day and stop icon.')
+  const stops = doc.getMap('stops')
+  const id = randomUUID()
+  const order = 10 + Math.max(0, ...[...stops.values()].filter((x) => x.dayId === dayId).map((x) => x.order))
+  stops.set(id, {
+    id,
+    dayId,
+    order,
+    title: fieldText(stop.title, 200),
+    time: fieldText(stop.time, 30, true),
+    sub: fieldText(stop.sub, 300, true),
+    icon: stop.icon,
+  })
+}
+
 export function workspaceEdit(doc, edit, identity) {
   const days = doc.getMap('days'),
     stops = doc.getMap('stops'),
     expenses = doc.getMap('expenses'),
     members = doc.getMap('members')
-  const addDay = (title = 'new day') => {
-    const id = randomUUID(),
-      n = 1 + Math.max(0, ...[...days.values()].map((d) => d.n))
-    days.set(id, { id, n, title, date: 'day ' + n })
-    return id
-  }
-  const addStop = (dayId, s) => {
-    if (
-      !days.has(dayId) ||
-      !['pin', 'food', 'coffee', 'camera', 'mountain', 'car', 'home', 'ticket'].includes(s.icon)
-    )
-      throw problem(400, 'Choose a day and stop icon.')
-    const id = randomUUID(),
-      order = 10 + Math.max(0, ...[...stops.values()].filter((x) => x.dayId === dayId).map((x) => x.order))
-    stops.set(id, {
-      id,
-      dayId,
-      order,
-      title: fieldText(s.title, 200),
-      time: fieldText(s.time, 30, true),
-      sub: fieldText(s.sub, 300, true),
-      icon: s.icon,
-    })
-  }
   switch (edit.action) {
     case 'rename-trip':
       doc.getMap('meta').set('name', fieldText(edit.value, 60))
       break
     case 'add-day':
-      addDay()
+      addWorkspaceDay(doc)
       break
     case 'add-stop':
-      addStop(edit.day, edit)
+      addWorkspaceStop(doc, edit.day, edit)
       break
     case 'remove-stop':
       stops.delete(edit.id)
@@ -103,9 +107,9 @@ export function workspaceEdit(doc, edit, identity) {
       break
     }
     case 'sample-plan': {
-      const day = addDay('a day in Athens')
-      addStop(day, { title: 'Acropolis walk', time: '9:00a', sub: 'Athens', icon: 'camera' })
-      addStop(day, { title: 'Lunch in Plaka', time: '12:00p', sub: 'Athens', icon: 'food' })
+      const day = addWorkspaceDay(doc, 'a day in Athens')
+      addWorkspaceStop(doc, day, { title: 'Acropolis walk', time: '9:00a', sub: 'Athens', icon: 'camera' })
+      addWorkspaceStop(doc, day, { title: 'Lunch in Plaka', time: '12:00p', sub: 'Athens', icon: 'food' })
       break
     }
     case 'add-expense':

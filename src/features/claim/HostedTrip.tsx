@@ -538,6 +538,7 @@ function Canvas() {
               meId={board.viewerId}
               tripCurrency={board.budget.preferred}
               activeIds={board.budget.rows.map((row) => row.id)}
+              plannedCosts={board.budget.plannedCosts}
               actions={{
                 addExpense: (expense) => api('edit', { action: 'add-expense', ...expense }),
                 editExpense: (id, expense) => api('edit', { action: 'edit-expense', id, ...expense }),

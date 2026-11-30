@@ -13,6 +13,8 @@ import {
 import { placementWidgets } from '../src/collab/checklists.mjs'
 import { placeWidget } from '../src/collab/placement.mjs'
 import { saveExpense } from './hosted/workspace.mjs'
+import { equalShares } from '../src/collab/pilot-budget.mjs'
+import { chatList, chatMoney, expenseSaved } from './wanda-replies.mjs'
 const example = '@Wanda budget USD 600 per person'
 const targetExample = '@Wanda budget target USD 500'
 const expenseExample = '@Wanda expense USD 84.50 | Dinner'
@@ -87,6 +89,45 @@ export function createPilotBudgets(options) {
     apply: (doc, context, parsed) => {
       if (parsed.error) return { reply: parsed.error, changed: false }
       const meta = doc.getMap('meta')
+      if (parsed.action === 'spending') {
+        const { spending } = tripFinances(meta.toJSON(), [...doc.getMap('expenses').values()])
+        return {
+          changed: false,
+          reply: spending.length
+            ? `The board shows ${chatList(spending.map(chatMoney))} in expenses so far.`
+            : 'There’s nothing in Expenses yet.',
+        }
+      }
+      if (parsed.action === 'hypothetical') {
+        const ids = parsed.splitAmong ?? [...doc.getMap('pilotRoster').keys()]
+        const money = tripMoney(doc, parsed)
+        if (money.error || !ids.length || (parsed.split !== undefined && !parsed.splitAmong?.length))
+          return { changed: false, reply: 'What currency should I use, and who’s splitting it?' }
+        const shares = equalShares(money.minor, ids)
+        const low = shares.at(-1).minor,
+          high = shares[0].minor
+        const each =
+          low === high
+            ? amountText({ ...money, minor: low })
+            : amountText({ ...money, minor: low }) + '–' + amountText({ ...money, minor: high })
+        return {
+          changed: false,
+          reply: `That would be ${each} each for ${shares.length} trip ${shares.length === 1 ? 'member' : 'members'}.`,
+        }
+      }
+      if (parsed.action === 'correct') {
+        const expense = doc.getMap('expenses').get(parsed.expenseId)
+        if (expense?.paidBy !== context.senderId)
+          return { changed: false, reply: 'Only the payer can correct that expense.' }
+        if (!validBudget(parsed) || !parsed.minor)
+          return { changed: false, reply: 'What is the exact expense amount?' }
+        const expenseId = saveExpense(
+          doc,
+          { ...expense, currency: parsed.currency, minor: parsed.minor, splitAmong: undefined },
+          expense,
+        )
+        return { changed: true, expenseId, reply: `Updated ${expense.title} to ${chatMoney(parsed)}.` }
+      }
       if (parsed.action === 'target' || parsed.action === 'set-target') {
         if (parsed.action === 'set-target') {
           const previous = tripBudgetTarget(meta.toJSON())
@@ -95,7 +136,7 @@ export function createPilotBudgets(options) {
             const widgetId = summaryCard(doc)
             meta.set('budgetTarget', { currency, minor })
             return {
-              reply: `Trip budget target set to ${amountText(parsed)} for the group.`,
+              reply: `Set the group budget to ${amountText(parsed)}.`,
               changed: true,
               widgetId,
             }
@@ -104,18 +145,18 @@ export function createPilotBudgets(options) {
         const target = tripBudgetTarget(meta.toJSON())
         return {
           reply: target
-            ? `Trip budget target is ${amountText(target)} for the group.`
-            : `No trip budget target yet. Try ${targetExample}`,
+            ? `The group budget is ${amountText(target)}.`
+            : `There’s no group budget yet. Try ${targetExample}.`,
           changed: false,
         }
       }
       if (parsed.action === 'expense') {
         const fail = (message) => ({ reply: `${message} Try ${expenseExample}`, changed: false })
         const money = tripMoney(doc, parsed)
-        if (money.error === 'currency') return fail('Include the currency code for this expense.')
-        if (money.error || money.minor === 0) return fail('Enter a positive amount in a supported currency.')
+        if (money.error === 'currency') return fail('Which currency should I use?')
+        if (money.error || money.minor === 0) return fail('What was the exact amount?')
         if (parsed.split !== undefined && !parsed.splitAmong?.length)
-          return { reply: 'Who should share this expense? Use their trip display names.', changed: false }
+          return { reply: 'Who should share this expense?', changed: false }
         const roster = doc.getMap('pilotRoster')
         if (!roster.has(context.senderId)) return fail('Your trip membership could not be verified.')
         const expenseId = saveExpense(doc, {
@@ -125,15 +166,8 @@ export function createPilotBudgets(options) {
           splitAmong: parsed.splitAmong,
         })
         const widgetId = summaryCard(doc)
-        const formatted = amountText(money)
-        const count = parsed.splitAmong?.length ?? roster.size
-        const split = parsed.conversational
-          ? parsed.splitAmong
-            ? `, split evenly among ${count} selected ${count === 1 ? 'member' : 'members'}`
-            : `, split evenly among ${count} trip ${count === 1 ? 'member' : 'members'}`
-          : ''
         return {
-          reply: `Logged ${money.currency === 'USD' ? '$' + formatted.slice(4) : formatted} for ${parsed.label}${split}.`,
+          reply: expenseSaved(doc.getMap('expenses').get(expenseId), roster, !!parsed.splitAmong),
           changed: true,
           expenseId,
           widgetId,
@@ -156,19 +190,18 @@ export function createPilotBudgets(options) {
           return { reply: `Use a valid amount with a currency. Try ${example}.`, changed: false }
         parsed = { ...parsed, ...value }
       }
-      const widgetId = summaryCard(doc),
-        preferences = doc.getMap('budgetPreferences')
+      const preferences = doc.getMap('budgetPreferences')
       if (parsed.action === 'summary')
         return {
           reply: budgetSummary(doc.getMap('pilotRoster').toJSON(), preferences.toJSON(), context.senderId),
           changed: false,
-          widgetId,
         }
+      const widgetId = summaryCard(doc)
       const previous = preferences.get(context.senderId)
       if (parsed.action === 'clear') {
         preferences.delete(context.senderId)
         return {
-          reply: previous ? 'Your budget preference is cleared.' : 'Your budget is already unknown.',
+          reply: previous ? 'Cleared your personal budget.' : 'You don’t have a personal budget set yet.',
           changed: !!previous,
           widgetId,
         }
@@ -185,6 +218,7 @@ export function createPilotBudgets(options) {
         reply: budgetSummary(doc.getMap('pilotRoster').toJSON(), preferences.toJSON(), context.senderId),
         changed,
         widgetId,
+        budgetAction: 'set',
       }
     },
   })

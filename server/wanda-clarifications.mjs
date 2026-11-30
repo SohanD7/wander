@@ -5,13 +5,15 @@ import {
   interpretWanda,
   listMatches,
   wandaHelpReply,
+  wandaHelpIntent,
 } from './wanda-language.mjs'
-import { hasLiteralWandaAddress } from './wanda-command.mjs'
+import { hasLiteralWandaAddress, wandaCommandText, wandaConversationText, WANDA_HELP_NUDGE } from './wanda-command.mjs'
 import { linkMessage } from './link-message.mjs'
 import { listKey } from './zerosettle-lists.mjs'
 import { editCanvas } from './hosted/edits.mjs'
 import { checklistItems } from '../src/collab/checklists.mjs'
 import { tripMoney } from './zerosettle-budget.mjs'
+import { applyImport } from './wanda-plan-import.mjs'
 
 const TTL = 15 * 60 * 1000
 const MAX_PENDING = 50
@@ -32,15 +34,31 @@ function matchesReply(job, target) {
   )
 }
 
+const replyMaps = [
+  deliveryMap,
+  'pilotBudgetDeliveries',
+  'pilotListDeliveries',
+  'pilotPollDeliveries',
+  'pilotPlaceDeliveries',
+  'pilotAcknowledgments',
+  'pilotBoardDeliveries',
+]
+
 export function createWandaClarifications(options) {
   const { config } = options
-  if (!config?.naturalLanguage) return null
+  const clock = options.clock ?? Date.now
+  if (!config?.naturalLanguage && !config?.boardCommand) return null
   const feature = createCommandFeature({
     ...options,
     enabled: true,
     mapName: deliveryMap,
     commandName: receiptName,
-    apply(doc, context, { prompt, reply, rename }) {
+    apply(doc, context, { prompt, reply, rename, itinerary, planReview }) {
+      if (planReview) {
+        const result = applyImport(doc, context, planReview)
+        if (!result.revised) return result
+        ;({ prompt, reply } = result.revised)
+      }
       if (rename) {
         editCanvas(doc, context.senderId, context.name, {
           action: 'field',
@@ -52,13 +70,18 @@ export function createWandaClarifications(options) {
       }
       if (prompt) {
         const pending = doc.getMap(promptMap),
-          now = Date.now()
+          now = clock()
         for (const [id, entry] of pending) if (entry.expiresAt <= now) pending.delete(id)
         if (pending.size >= MAX_PENDING)
           return { changed: false, reply: 'There are too many open questions. Try again in a few minutes.' }
         pending.set(context.messageId, { prompt, senderId: context.senderId, expiresAt: now + TTL })
       }
-      return { changed: false, reply: reply ?? clarificationQuestion(prompt) }
+      return {
+        changed: false,
+        ...(prompt ? { asked: true } : {}),
+        ...(itinerary ? { itinerary: { ...itinerary, expiresAt: clock() + TTL } } : {}),
+        reply: reply ?? clarificationQuestion(prompt),
+      }
     },
   })
 
@@ -192,7 +215,8 @@ export function createWandaClarifications(options) {
   function resolveBudget(doc, intent, context) {
     const { parsed } = intent
     const execute = (fields) => ({ feature: 'budget', parsed: fields })
-    if (parsed.action !== 'expense' || parsed.split === undefined) return execute(parsed)
+    if (!['expense', 'hypothetical'].includes(parsed.action) || parsed.split === undefined)
+      return execute(parsed)
     const money = tripMoney(doc, parsed)
     if (money.error || !money.minor) return execute(parsed)
     if (parsed.split.length > 30)
@@ -202,14 +226,14 @@ export function createWandaClarifications(options) {
     const ask = (reply, index, choices) =>
       clarify('budget', reply, { type: 'expense-split', intent: draft, index, choices })
     if (!parsed.split.length)
-      return ask('Who should share this expense? Reply with their names as shown on the trip.', null)
+      return ask(`Who should share ${parsed.label || 'this expense'}?`, null)
     const roster = doc.getMap('pilotRoster')
     const members = [...roster.values()]
     const ids = new Set()
     for (const [index, requested] of parsed.split.entries()) {
       if (typeof requested !== 'string') {
         if (!roster.has(requested.id))
-          return ask('That person is no longer on the trip. Who should take their share?', index)
+          return ask('That person left the trip. Who should take their share?', index)
         ids.add(requested.id)
         continue
       }
@@ -237,11 +261,11 @@ export function createWandaClarifications(options) {
         new Set(choices.map(({ label }) => personKey(label))).size === choices.length
       ) {
         const options = choices.map(({ label }, i) => `${i + 1}. ${label}`).join('\n')
-        return ask(`Which “${clip(requested)}”? Reply with a number.\n${options}`, index, choices)
+        return ask(`Which ${clip(requested)} did you mean? Reply with their name or number.\n${options}`, index, choices)
       }
       if (matches.length)
-        return ask(`Which “${clip(requested)}”? Reply with their full trip display name.`, index)
-      return ask(`I couldn’t find “${clip(requested)}”. Who should take that share?`, index)
+        return ask(`Which ${clip(requested)} did you mean? Try their full name from the board.`, index)
+      return ask(`I couldn’t find ${clip(requested)} on the trip. Who should take that share?`, index)
     }
     return execute({ ...parsed, ...money, splitAmong: [...ids] })
   }
@@ -301,7 +325,7 @@ export function createWandaClarifications(options) {
     }
   }
 
-  function route(context, { allowFresh = true, allowAnswer = true } = {}) {
+  function route(context, { allowFresh = true, allowAnswer = true, modelEnabled = false } = {}) {
     const room = feature.room()
     if (!feature.usable(room)) return null
     const { doc } = room,
@@ -310,24 +334,38 @@ export function createWandaClarifications(options) {
     if (previous?.interpreted || previous?.command === receiptName) {
       return {
         feature:
-          { 'wanda-poll': 'poll', 'wanda-list': 'list', 'wanda-budget': 'budget' }[previous.command] ??
-          'clarify',
+          { 'wanda-poll': 'poll', 'wanda-list': 'list', 'wanda-budget': 'budget', 'wanda-places': 'place' }[
+            previous.command
+          ] ?? 'clarify',
       }
     }
     if (previous || !allowAnswer) return null
-    const request = allowFresh && interpretWanda(context.text)
+    const request = wandaHelpIntent(context.text) ?? (allowFresh && interpretWanda(context.text))
     // Help is a separate request even when sent in a reply to an active prompt.
     if (request?.kind === 'help') return resolve(doc, request, context)
     const pending = doc.getMap(promptMap),
       jobs = doc.getMap(deliveryMap)
-    const now = Date.now()
-    const explicit = /^\s*@wanda\s+answer\b/i.test(context.text)
+    const now = clock()
+    const address = wandaCommandText(context.text)?.trim()
+    const importAction = (address || hasLiteralWandaAddress(context.text)) &&
+      /^(confirm|cancel) (?:the )?itinerary[.!]?$/i.exec(wandaConversationText(context.text))?.[1]?.toLowerCase()
+    const explicit = modelEnabled
+      ? /^answer\b/i.test(address ?? '')
+      : /^\s*@wanda\s+answer\b/i.test(context.text)
     let selected
     if (context.replyTo) {
       selected = [...pending].find(([id]) => matchesReply(jobs.get(id), context.replyTo))
       if (selected && (selected[1].senderId !== context.senderId || selected[1].expiresAt <= now))
         return { ignore: true }
       if (!selected && explicit) return { ignore: true }
+      if (!selected && importAction) return clarify(undefined, 'Reply to Wanda’s itinerary preview to confirm or cancel it.')
+    } else if (importAction) {
+      const plans = [...pending].filter(([, entry]) =>
+        entry.prompt.type === 'planImport' && entry.senderId === context.senderId && entry.expiresAt > now)
+      if (plans.length !== 1) return clarify(undefined, plans.length
+        ? 'Reply directly to the itinerary preview you want to confirm or cancel.'
+        : 'There’s no open itinerary preview. Send @Wanda import itinerary to start.')
+      selected = plans[0]
     } else if (explicit) {
       const active = [...pending].filter(
         ([, entry]) => entry.senderId === context.senderId && entry.expiresAt > now,
@@ -342,10 +380,34 @@ export function createWandaClarifications(options) {
           },
         }
       selected = active[0]
+    } else if (modelEnabled && address) {
+      const active = [...pending].filter(
+        ([, entry]) =>
+          entry.senderId === context.senderId &&
+          entry.expiresAt > now &&
+          shortModelAnswer(entry.prompt, address),
+      )
+      if (active.length === 1) selected = active[0]
     }
 
     if (selected) {
       const [id, entry] = selected
+      if (entry.prompt.type === 'planImport') {
+        const confirmation = wandaConversationText(context.text).replace(/^answer\s+/i, '')
+        if (importAction === 'cancel' || (!importAction && /^(?:cancel|never mind|stop)[.!]?$/i.test(confirmation)))
+          return { ...clarify(undefined, 'Okay, I left the itinerary as it was.'), consumed: id }
+        if (importAction === 'confirm' || /^(?:yes|confirm|go ahead|apply it)[.!]?$/i.test(confirmation))
+          return { feature: 'clarify', parsed: { planReview: entry.prompt }, consumed: id }
+        return clarify(undefined, 'Reply “confirm” to apply this plan, or “cancel” to leave the board as it is.')
+      }
+      if (importAction) return clarify(undefined, 'Reply to Wanda’s itinerary preview to confirm or cancel it.')
+      if (entry.prompt.type === 'model') {
+        if (!modelEnabled) return { ignore: true }
+        const answer = wandaConversationText(context.text).trim().replace(/^answer\s+/i, '')
+        if (/^(?:cancel|never mind|stop)[.!]?$/i.test(answer))
+          return { ...resolve(doc, { kind: 'cancel' }, context), consumed: id }
+        return { pendingModel: { id, prompt: entry.prompt, answer } }
+      }
       const intent = interpretAnswer(entry.prompt, context.text)
       if (!intent) return { ignore: true }
       if (entry.prompt.type === 'create-list' && intent.kind === 'list') {
@@ -364,9 +426,45 @@ export function createWandaClarifications(options) {
     if (allowFresh && context.text.length <= 4000 && hasLiteralWandaAddress(context.text)) {
       const { urls, voteText } = linkMessage(context.text)
       if (!urls.length && !voteText)
-        return clarify(undefined, 'I didn’t catch that. Try @Wanda help for examples.')
+        return clarify(undefined, WANDA_HELP_NUDGE)
     }
     return null
+  }
+
+  function active(id, context) {
+    const entry = feature.room()?.doc.getMap(promptMap).get(id)
+    return entry?.senderId === context.senderId && entry.expiresAt > clock()
+  }
+
+  function reference(context) {
+    if (!context.replyTo) return null
+    const doc = feature.room()?.doc
+    if (!doc) return null
+    for (const map of replyMaps) {
+      for (const [id, job] of doc.getMap(map)) {
+        if (job.chatId !== context.chatId || !matchesReply(job, context.replyTo)) continue
+        const receipt = doc.getMap('pilotMessageReceipts').get(id)
+        return { ...receipt, trusted: true }
+      }
+    }
+    return null
+  }
+
+  function itineraryFor(context, reference, useRecent) {
+    const own = (receipt) => receipt?.senderId === context.senderId && receipt.outcome?.itinerary?.expiresAt > clock()
+    const plan = (receipt) => {
+      const { destination, days, ideas } = receipt.outcome.itinerary
+      return { destination, days, ideas }
+    }
+    if (context.replyTo) return own(reference) ? plan(reference) : null
+    if (!useRecent) return null
+    const doc = feature.room()?.doc
+    if (!doc) return null
+    const receipts = doc.getMap('pilotMessageReceipts')
+    const latest = [...doc.getMap(deliveryMap)].reverse().find(([id, job]) => {
+      return job.state === 'sent' && job.chatId === context.chatId && own(receipts.get(id))
+    })
+    return latest ? plan(receipts.get(latest[0])) : null
   }
 
   function record(doc, context, route) {
@@ -376,5 +474,24 @@ export function createWandaClarifications(options) {
     receipts.set(context.messageId, { ...receipt, interpreted: true })
   }
 
-  return { ...feature, route, record }
+  return { ...feature, route, record, active, reference, itineraryFor, resolve }
+}
+
+function shortModelAnswer(prompt, text) {
+  if (prompt.type !== 'model') return false
+  if (/^(?:cancel|never mind|stop)[.!]?$/i.test(text)) return true
+  switch (prompt.reason) {
+    case 'currency':
+      return /^[A-Za-z]{3}[.!]?$/.test(text)
+    case 'amount':
+      return /^(?:[A-Z]{3}\s+)?[$€£¥]?\s*\d[\d.,]*$/i.test(text)
+    case 'kind':
+      return /^(?:(?:my|personal|group|trip) budget|(?:group |trip )?target|(?:an )?expense)[.!]?$/i.test(
+        text,
+      )
+    case 'itinerary_days':
+      return /^[123](?:\s+days?)?[.!]?$/i.test(text)
+    default:
+      return false
+  }
 }
