@@ -1,3 +1,4 @@
+import { canvasHelp, resetRequest } from './wanda-canvas-help.mjs'
 import { hasLiteralWandaAddress, wandaCommandText, wandaConversationText, WANDA_HELP_NUDGE } from './wanda-command.mjs'
 import crypto from 'node:crypto'
 import { providerMessageId, normalizeHandle, zeroSettleSenderId } from './zerosettle-protocol.mjs'
@@ -184,6 +185,13 @@ export function createZeroSettleAdapter({ config = zeroSettleConfig(), executePi
             : null
     if (exact) {
       const response = dispatch(exact)
+      return json(res, response.status, response.body)
+    }
+    const addressedText = explicit
+      ? wandaConversationText(message.text)
+      : command ?? (language?.reference(context) ? message.text : '')
+    if (language && addressedText && resetRequest(addressedText) && !importing) {
+      const response = dispatch(nudge(canvasHelp.reset), true)
       return json(res, response.status, response.body)
     }
     const natural = language?.route(context, { allowFresh: !model && !!config.naturalLanguage, modelEnabled: !!model })

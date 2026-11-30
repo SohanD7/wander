@@ -596,7 +596,7 @@ try {
   assert.equal(deliveries.length, from)
   const unknownText = 'Could you teleport us, @Wanda?'
   const unknown = await askForHelp(77, unknownText)
-  assert.equal(unknown.reply.reply, 'I didn’t catch that. Try @Wanda help for examples.')
+  assert.equal(unknown.reply.reply, 'I can help with your Wander trip. What are you trying to do? Try @Wanda help for examples.')
   assert.equal((await (await post(A, 77, unknownText)).json()).duplicate, true)
   assert.equal(deliveries.length, from + 1)
   assert.deepEqual(await helpCardState(), beforeHelp)

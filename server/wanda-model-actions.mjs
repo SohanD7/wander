@@ -1,3 +1,4 @@
+import { canvasHelpReply } from './wanda-canvas-help.mjs'
 import { wandaConversationText } from './wanda-command.mjs'
 import { linkMessage } from './link-message.mjs'
 import { parseWandaList, listKey } from './zerosettle-lists.mjs'
@@ -78,6 +79,7 @@ export function capabilities(config) {
     'board',
     'link',
     'itinerary',
+    'app_help',
     ...(config.polls ? ['poll'] : []),
     ...(config.lists ? ['checklist'] : []),
     ...(config.places ? ['place'] : []),
@@ -147,6 +149,10 @@ function moneyEvidence(doc, decision, text, pending, previousCurrency) {
 export function decisionRoute({ decision, context, doc, config, language, pending, reference, planning, itineraryContext }) {
   const { kind, reason, title, newTitle, items = [], split } = decision
   const text = (pending?.answer ?? wandaConversationText(context.text)).trim()
+  if (kind === 'app_help') {
+    const guidance = canvasHelpReply(decision.topic, text)
+    return guidance ? reply(guidance) : null
+  }
   const original = modelText([pending?.prompt.original, text].filter(Boolean).join('\n'))
   const ask = (reason, draft) => reply(clarify(reason, title, original, draft), { type: 'model', reason, original, draft })
   const planningQuestion = reason === 'itinerary_destination' || reason === 'itinerary_days'
@@ -182,7 +188,7 @@ export function decisionRoute({ decision, context, doc, config, language, pendin
   if (kind === 'unsupported') {
     return /\btickets?\b/i.test(text)
       ? reply('I can save the ticket link to the board if you send it over.')
-      : reply('I can help plan it on the board. Is there a place or link you want to save?')
+      : reply('I can help you work through that in Wander. What are you trying to change or find?')
   }
   if (
     modelWrites(kind) &&

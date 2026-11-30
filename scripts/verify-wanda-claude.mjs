@@ -133,6 +133,7 @@ async function model(url, init) {
   if (/rate-limited expense/i.test(text)) return new Response(null, { status: 429 })
   if (/Seahawks/i.test(text))
     return modelResponse(message('clarify', { reason: 'trip_idea', title: 'Seahawks game' }))
+  if (/where do I find Settle Up/i.test(text)) return modelResponse(message('app_help', { topic: 'expenses' }))
   if (/NFL|joke/i.test(text)) return modelResponse(message('none'))
   if (/two changes/.test(text)) return modelResponse(message('clarify', { reason: 'multiple' }))
   if (/85\.\.43/.test(text)) return modelResponse(message('expense', { title: 'Dinner', amount: '85.43' }))
@@ -275,6 +276,37 @@ try {
     assert.equal(outcome.accepted, true, `Model request ${id} was not accepted: ${JSON.stringify(outcome)}`)
     return matcher ? sent(count, matcher) : waitFor(() => logs[before], text)
   }
+  if (!real) {
+    // Keep an existing card on the board so the reset check catches accidental deletes.
+    await post(210, '@Wanda list Packing | Sunscreen')
+    await sent(0, /Created Packing/)
+    const before = await canvas()
+    assert.ok(before.cards.length > 0)
+    const callsBefore = calls.length
+    const reset = '@Wanda Can you remove all the widgets and start fresh'
+    const start = sends.length
+    await post(211, 'Can you remove all the widgets and start fresh')
+    await post(215, 'Wanda said we should start fresh after lunch.')
+    assert.equal(sends.length, start)
+    assert.equal(calls.length, callsBefore)
+    await post(212, reset)
+    await sent(start, /use the × on each card/)
+    assert.equal((await (await post(212, reset)).json()).duplicate, true)
+    assert.equal(sends.length, start + 1)
+    await post(213, '\uFFFCWanda: could you delete every card?')
+    await sent(start + 1, /use the × on each card/)
+    assert.equal(calls.length, callsBefore)
+    // Use the same typed/read-only help renderer after normal model routing.
+    await run(214, '@Wanda: where do I find Settle Up?', /Open Expenses.*Settle Up shows who owes what/)
+    assert.deepEqual(await canvas(), before)
+    const card = before.cards.find(({ title }) => title === 'Packing')
+    assert.ok(card)
+    // Remove the isolated fixture to keep this verifier's later empty-board assumptions intact.
+    await page.getByRole('link', { name: 'trip space' }).click()
+    await page.locator('#widget-' + card.id).getByRole('button', { name: 'delete widget' }).click()
+    await waitFor(async () => !(await canvas()).cards.some(({ id }) => id === card.id), 'reset test fixture removal')
+    await page.getByRole('link', { name: 'expenses' }).click()
+  }
   const proposal = [
     'Day 1: Monterey', '9:00 AM Aquarium visit',
     'Day 2: Big Sur', '10:00 AM Bixby Bridge',
@@ -319,7 +351,7 @@ try {
   assert.equal((await (await post(2, dinner)).json()).duplicate, true)
   const beforeTrivia = sends.length
   await run(3, '@Wanda what about the Seahawks?', /thinking of adding .*Seahawks.*to the trip/i)
-  const helpNudge = /I didn’t catch that\. Try @Wanda help for examples\./
+  const helpNudge = /I can help with your Wander trip\. What are you trying to do\? Try @Wanda help for examples\./
   await run(4, '@Wanda name three NFL players', helpNudge)
   assert.equal((await (await post(4, '@Wanda name three NFL players')).json()).duplicate, true)
   assert.equal(sends.length, beforeTrivia + 2)
@@ -497,7 +529,7 @@ try {
     assert.equal((await (await post(118, 'confirm', { reply: review.id })).json()).changed, undefined)
     assert.equal((await canvas()).budget.plannedCosts.filter(({ minor }) => minor === 1995).length, 1)
     console.log(
-      'Verified mock Haiku routing, itinerary suggestions and follow-ups, write isolation, privacy guards, direct mention fallbacks, exact commands, replay, restart, timeouts and quota.',
+      'Verified mock Haiku routing, itinerary suggestions and follow-ups, write isolation, privacy guards, direct mention fallbacks, canvas help without writes, exact commands, replay, restart, timeouts and quota.',
     )
   }
 } finally {
