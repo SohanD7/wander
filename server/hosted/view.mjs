@@ -133,6 +133,7 @@ export function boardView(doc, identity) {
     expenses,
     budget: {
       ...tripFinances(map('meta').toJSON(), expenses),
+      plannedCosts: [...map('plannedCosts')].map(([id, { label, scope, currency, minor }]) => ({ id, label, scope, currency, minor })),
       rows: budgetRows(map('pilotRoster').toJSON(), map('budgetPreferences').toJSON()).map(
         ({ id, preference }) => ({ id, name: member(id), preference }),
       ),

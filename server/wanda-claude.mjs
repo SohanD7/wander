@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { wandaConversationText } from './wanda-command.mjs'
 import { linkMessage } from './link-message.mjs'
 import { itineraryActivities, itineraryDays } from './wanda-itinerary.mjs'
+import { importInstructions, importLimit, importSchema } from './wanda-plan-import.mjs'
 
 export const HAIKU_MODEL = 'claude-haiku-5-5'
 const kinds = [
@@ -95,7 +96,7 @@ export function validDecision(result) {
 }
 
 // Model context never includes handles, full history, URLs or provider reply IDs.
-export function modelText(text) {
+export function modelText(text, limit = 1800) {
   const { comment } = linkMessage(text.replace(/https?:\/\/\S+/gi, '[link]'))
   return comment
     .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, '[email]')
@@ -106,7 +107,7 @@ export function modelText(text) {
     )
     .replace(/(?<![\d.$€£¥])\b\d{6}\b(?![.\d])/g, '[code]')
     .replace(/\b[A-Za-z0-9_-]{43,}\b/g, '[token]')
-    .slice(0, 1800)
+    .slice(0, limit)
 }
 
 export function requestIdentity(context) {
@@ -118,18 +119,19 @@ export function requestIdentity(context) {
 export async function interpretClaude(settings, context, meta, fetchImpl = fetch, stop) {
   const started = Date.now()
   const finish = (category, decision) => ({ category, decision, latencyMs: Date.now() - started })
-  const timed = AbortSignal.timeout(settings.timeout)
+  const importing = typeof meta.importSource === 'string'
+  const timed = AbortSignal.timeout(importing ? Math.max(settings.timeout, 20_000) : settings.timeout)
   const signal = stop ? AbortSignal.any([stop, timed]) : timed
   try {
     const text = wandaConversationText(context.text)
     const request = {
       model: settings.model,
-      max_tokens: 650,
-      system: instructions,
+      max_tokens: importing ? 2800 : 650,
+      system: importing ? importInstructions : instructions,
       messages: [
         {
           role: 'user',
-          content: JSON.stringify({
+          content: JSON.stringify(importing ? { text: modelText(meta.importSource, importLimit) } : {
             text: modelText(text),
             hasLink: !!linkMessage(text).urls.length,
             ...meta,
@@ -138,7 +140,7 @@ export async function interpretClaude(settings, context, meta, fetchImpl = fetch
       ],
       output_config: {
         ...(settings.model === HAIKU_MODEL ? { effort: 'low' } : {}),
-        format: { type: 'json_schema', schema },
+        format: { type: 'json_schema', schema: importing ? importSchema : schema },
       },
     }
     const response = await fetchImpl('https://api.anthropic.com/v1/messages', {
@@ -161,7 +163,9 @@ export async function interpretClaude(settings, context, meta, fetchImpl = fetch
     } catch {
       return finish('invalid_output')
     }
-    return validDecision(decision) ? finish('ok', decision) : finish('invalid_output')
+    return (importing ? decision && typeof decision === 'object' && !Array.isArray(decision) : validDecision(decision))
+      ? finish('ok', decision)
+      : finish('invalid_output')
   } catch {
     return finish(timed.aborted ? 'timeout' : stop?.aborted ? 'shutdown' : 'network')
   }

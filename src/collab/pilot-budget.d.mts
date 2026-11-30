@@ -4,6 +4,11 @@ export interface Preference {
   minor: number
   updatedAt?: number
 }
+export interface PlannedCost extends Preference {
+  id: string
+  label: string
+  scope: 'group' | 'per_person' | 'unspecified'
+}
 export function parseBudgetAmount(currency: string, amount: string): Preference | { error: string }
 export function validBudget(value: unknown): value is Preference
 export function amountText(value: Preference): string

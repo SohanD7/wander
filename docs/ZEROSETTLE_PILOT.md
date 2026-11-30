@@ -808,6 +808,28 @@ In a new group, `@wanda start a trip` asks for a name and gives a copyable examp
 - Replies suggest one to three days of general activities, without creating itinerary rows, changing budgets, or saving links from the planning conversation. Add confirmed stops in the Itinerary tab. Verify local conditions and venue details separately.
 - The interpreter receives redacted text and narrowly scoped context. Wander checks the destination against the request or the requester's saved plan, renders only approved activity descriptions, and isolates planning replies from board-write handlers. Clear requests for secrets, prompt overrides, and dangerous instructions receive a trip-focused redirect. Signed delivery, group membership, replay checks, and the model quota still apply.
 
+### Import a proposed itinerary from the group chat
+
+In an existing hosted trip, send `@Wanda import itinerary` and reply with the plain-text plan, or paste both together:
+
+```text
+@Wanda turn this into our trip plan:
+Day 1: Monterey
+9:00 AM Aquarium visit
+Day 2: Big Sur
+10:00 AM Bixby Bridge
+Packing: jackets, sunscreen
+Places: Bixby Bridge
+Rental car estimate: USD 200 for the group
+Rental car link: https://example.com/rental-car
+```
+
+Wanda previews the itinerary days and stops, packing items, places, link cards, and cost estimates it can extract. It asks for the currency when needed. Reply `confirm` directly to the preview, or use `@Wanda confirm itinerary` when you have one open preview. Reply `cancel` to leave the board as it is. The requesting member has 15 minutes to confirm. If the board changes in a way that affects the preview, Wanda asks you to review the updated preview. Existing entries stay in place.
+
+Confirmation updates **Itinerary** and adds the applicable Trip Space widgets. **Expenses → Planned estimates** shows the costs and their scope. Importing never changes actual spending, settlement balances, or the group budget target. Wanda only pins locations when a supplied supported Maps link contains usable coordinates. Otherwise saved places remain unpinned. The importer does not fetch links or make bookings.
+
+This requires Claude and the hosted trip flow. Each preview accepts up to seven days, 24 stops, and 10 estimated costs. Enable the existing checklist, places, and budget tools for plans that use those sections. The import flow uses the existing trip snapshot and delivery receipts.
+
 The relay verifies the event and participant, persists an inference claim, then acknowledges the webhook. A PostgreSQL counter caps calls across trips per UTC day (default 100 through `WANDA_CLAUDE_DAILY_CAP`). Calls have an 8-second timeout by default (`WANDA_CLAUDE_TIMEOUT_MS`) and a 650-token output limit. An interrupted, timed-out, or failed call will not be retried for the same message; exact commands still work. Service logs contain the outcome, status, latency and error category. The model sees the addressed text with sensitive identifiers and URLs removed, feature availability and trip currency, plus a single pending clarification when needed. Wander checks IDs, amounts, permissions and trip state before saving.
 
 - Public health: `GET /health`. Configured interpreter, model and Render commit: `GET /health/wanda`.

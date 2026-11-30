@@ -6,6 +6,7 @@ import {
   expenseParticipants,
   parseBudgetAmount,
   tripFinances,
+  type PlannedCost,
 } from '../../collab/pilot-budget.mjs'
 import type { Member } from '../../collab/types'
 import { Avatar } from '../../components/ui/Avatar'
@@ -76,6 +77,7 @@ export function BudgetView({
   actions,
   tripCurrency,
   activeIds,
+  plannedCosts = [],
 }: {
   expenses: Expense[]
   members: Record<string, Member>
@@ -84,6 +86,7 @@ export function BudgetView({
   actions: BudgetActions
   tripCurrency: string | null
   activeIds?: string[]
+  plannedCosts?: PlannedCost[]
 }) {
   const [editor, setEditor] = useState<'new' | Expense | null>(null)
   const [settling, setSettling] = useState(false)
@@ -141,6 +144,24 @@ export function BudgetView({
             find deals
           </Button>
         </div>
+
+        {plannedCosts.length > 0 && (
+          <Card title="Planned estimates">
+            <ul className="divide-y divide-ink/10">
+              {plannedCosts.map((cost) => (
+                <li key={cost.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span>{cost.label}</span>
+                  <span>
+                    <b className="tabular-nums">{amountText(cost)}</b>{' '}
+                    <span className="text-xs text-ink/60">
+                      {cost.scope === 'group' ? 'group' : cost.scope === 'per_person' ? 'per person' : 'scope unspecified'}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
 
         <Card title="Expenses">
           {expenses.length === 0 && (

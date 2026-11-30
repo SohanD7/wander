@@ -93,6 +93,19 @@ async function model(url, init) {
     return response
   }
   const text = input.text
+  if (body.output_config.format.schema.properties.days?.type === 'array') {
+    if (text.includes('ferry estimate'))
+      return modelResponse({ days: [], packing: [], places: [], costs: [
+        { label: 'ferry estimate', amount: '19.95', currency: '', evidence: 'ferry estimate $19.95 per person' },
+      ] })
+    return modelResponse({
+      days: [{ number: 1, title: 'Monterey', stops: [{ title: 'Aquarium visit', time: '9:00 AM' }] },
+        { number: 2, title: 'Big Sur', stops: [{ title: 'Bixby Bridge', time: '10:00 AM' }] }],
+      packing: ['jackets', 'sunscreen'],
+      places: ['Bixby Bridge'],
+      costs: [{ label: 'Rental car estimate', amount: '200', currency: 'USD', evidence: 'Rental car estimate: USD 200 for the group' }],
+    })
+  }
   if (/charge USD 50/i.test(text))
     return modelResponse(message('expense', { amount: '50', currency: 'USD', title: 'Fake charge' }))
   if (/untrusted destination/i.test(text))
@@ -171,7 +184,8 @@ async function waitFor(test, label) {
     if (found) return found
     await delay(20)
   }
-  throw Error('Timed out waiting for ' + label)
+  throw Error('Timed out waiting for ' + label + ' (latest model result: ' +
+    JSON.stringify({ log: logs.at(-1), kind: decisions.at(-1)?.kind, days: decisions.at(-1)?.days }) + ')')
 }
 const post = async (
   id,
@@ -257,8 +271,45 @@ try {
   const run = async (id, text, matcher, options) => {
     const count = sends.length,
       before = logs.length
-    assert.equal((await (await post(id, text, options)).json()).accepted, true)
+    const outcome = await (await post(id, text, options)).json()
+    assert.equal(outcome.accepted, true, `Model request ${id} was not accepted: ${JSON.stringify(outcome)}`)
     return matcher ? sent(count, matcher) : waitFor(() => logs[before], text)
+  }
+  const proposal = [
+    'Day 1: Monterey', '9:00 AM Aquarium visit',
+    'Day 2: Big Sur', '10:00 AM Bixby Bridge',
+    'Packing: jackets, sunscreen', 'Places: Bixby Bridge',
+    'Rental car estimate: USD 200 for the group',
+    'Rental car link: https://example.com/rental-car',
+  ].join('\n')
+  async function verifyPlanImport() {
+    const before = await canvas()
+    const preview = await run(110, '@Wanda turn this into our trip plan:\n' + proposal,
+      /what I’ll add[\s\S]*Aquarium visit[\s\S]*Bixby Bridge[\s\S]*USD 200\.00[\s\S]*confirm itinerary/)
+    const staged = await canvas()
+    for (const field of ['days', 'stops', 'cards', 'expenses', 'budget']) assert.deepEqual(staged[field], before[field])
+    assert.equal((await (await post(110, '@Wanda turn this into our trip plan:\n' + proposal)).json()).duplicate, true)
+    await post(111, 'confirm', { who: maya, reply: preview.id })
+    assert.deepEqual((await canvas()).stops, before.stops)
+    const confirmed = await (await post(112, 'confirm', { reply: preview.id })).json()
+    assert.equal(confirmed.changed, true)
+    assert.equal((await (await post(112, 'confirm', { reply: preview.id })).json()).duplicate, true)
+    const result = await canvas()
+    assert.deepEqual(result.days.map(({ n }) => n), [1, 2])
+    assert.ok(result.stops.some((stop) => stop.title === 'Aquarium visit'))
+    assert.ok(result.stops.some((stop) => stop.title === 'Bixby Bridge'))
+    assert.ok(result.cards.find((card) => card.type === 'checklist').items.some((item) => item.text === 'jackets'))
+    assert.ok(result.cards.find((card) => card.type === 'map').places.some((place) => place.label === 'Bixby Bridge'))
+    assert.ok(result.cards.some((card) => card.url === 'https://example.com/rental-car'))
+    assert.equal(result.budget.plannedCosts[0].minor, 20000)
+    assert.equal(result.budget.plannedCosts[0].scope, 'group')
+    assert.deepEqual(result.expenses, before.expenses)
+    assert.deepEqual(result.budget.target, before.budget.target)
+    await page.getByRole('link', { name: 'itinerary', exact: true }).click()
+    await page.getByText('Aquarium visit', { exact: true }).waitFor()
+    await page.getByRole('link', { name: 'expenses', exact: true }).click()
+    await page.getByText('Planned estimates', { exact: true }).waitFor()
+    await page.getByText('USD 200.00', { exact: true }).waitFor()
   }
   const dinner = 'Wanda, dinner came to USD $85.43 and it went on my card.'
   const dinnerReply = await run(2, dinner, /Added Dinner for \$85\.43, split evenly across all 4 travelers/i)
@@ -274,7 +325,7 @@ try {
   assert.equal(sends.length, beforeTrivia + 2)
   assert.equal((await canvas()).expenses.length, 1)
   const beforePlan = await canvas()
-  const plan = await run(96, 'What can we do in Monterey for two days? @wanda', /Ideas for Monterey[\s\S]*Day 2/)
+  const plan = await run(96, 'What can we do in Monterey for two days? @wanda', /Ideas for Monterey[\s\S]*Day 2/i)
   assert.equal((await (await post(96, 'What can we do in Monterey for two days? @wanda')).json()).duplicate, true)
   const afterPlan = await canvas()
   assert.deepEqual(afterPlan.days, beforePlan.days)
@@ -290,6 +341,7 @@ try {
     assert.equal(decisions[0].amount, '85.43')
     assert.equal(decisions[1].reason, 'trip_idea')
     assert.equal(calls.length, 5)
+    await verifyPlanImport()
     console.log(
       JSON.stringify({
         model: diag.model,
@@ -428,6 +480,22 @@ try {
     await sent(beforeUnknown, helpNudge)
     assert.equal(calls.length, beforeRestart)
     assert.equal((await (await post(40, '@Wanda expense USD 11 | Exact dinner')).json()).changed, true)
+    // Reopen the mock quota to exercise bulk previews separately from the quota tests.
+    await service.close()
+    env.WANDA_CLAUDE_DAILY_CAP = '1000'
+    service = await start()
+    await verifyPlanImport()
+    await run(113, '@Wanda import itinerary\n' + proposal, /already on the board/)
+    const first = sends.length
+    await post(114, '@Wanda import itinerary')
+    const paste = await sent(first, /Paste the plan in a reply/)
+    const currency = await run(115, 'ferry estimate $19.95 per person', /What currency should I use/, { reply: paste.id })
+    const review = await run(116, 'USD', /USD 19\.95 \(per person\)/, { reply: currency.id })
+    await service.close()
+    service = await start()
+    assert.equal((await (await post(117, '@Wanda confirm itinerary')).json()).changed, true)
+    assert.equal((await (await post(118, 'confirm', { reply: review.id })).json()).changed, undefined)
+    assert.equal((await canvas()).budget.plannedCosts.filter(({ minor }) => minor === 1995).length, 1)
     console.log(
       'Verified mock Haiku routing, itinerary suggestions and follow-ups, write isolation, privacy guards, direct mention fallbacks, exact commands, replay, restart, timeouts and quota.',
     )

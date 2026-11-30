@@ -44,6 +44,7 @@ export function wandaHelpReply(topic, config, doc) {
         'Get the board link',
         '@Wanda board',
         ...(config.claudeEnabled ? ['Ask for day-by-day ideas', '@Wanda what can we do in Monterey for two days?'] : []),
+        ...(config.claudeEnabled && config.boardCommand ? ['Paste and preview a trip plan', '@Wanda import itinerary'] : []),
       ],
     },
     {

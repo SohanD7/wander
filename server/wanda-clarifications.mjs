@@ -13,6 +13,7 @@ import { listKey } from './zerosettle-lists.mjs'
 import { editCanvas } from './hosted/edits.mjs'
 import { checklistItems } from '../src/collab/checklists.mjs'
 import { tripMoney } from './zerosettle-budget.mjs'
+import { applyImport } from './wanda-plan-import.mjs'
 
 const TTL = 15 * 60 * 1000
 const MAX_PENDING = 50
@@ -52,7 +53,12 @@ export function createWandaClarifications(options) {
     enabled: true,
     mapName: deliveryMap,
     commandName: receiptName,
-    apply(doc, context, { prompt, reply, rename, itinerary }) {
+    apply(doc, context, { prompt, reply, rename, itinerary, planReview }) {
+      if (planReview) {
+        const result = applyImport(doc, context, planReview)
+        if (!result.revised) return result
+        ;({ prompt, reply } = result.revised)
+      }
       if (rename) {
         editCanvas(doc, context.senderId, context.name, {
           action: 'field',
@@ -341,6 +347,8 @@ export function createWandaClarifications(options) {
       jobs = doc.getMap(deliveryMap)
     const now = clock()
     const address = wandaCommandText(context.text)?.trim()
+    const importAction = (address || hasLiteralWandaAddress(context.text)) &&
+      /^(confirm|cancel) (?:the )?itinerary[.!]?$/i.exec(wandaConversationText(context.text))?.[1]?.toLowerCase()
     const explicit = modelEnabled
       ? /^answer\b/i.test(address ?? '')
       : /^\s*@wanda\s+answer\b/i.test(context.text)
@@ -350,6 +358,14 @@ export function createWandaClarifications(options) {
       if (selected && (selected[1].senderId !== context.senderId || selected[1].expiresAt <= now))
         return { ignore: true }
       if (!selected && explicit) return { ignore: true }
+      if (!selected && importAction) return clarify(undefined, 'Reply to Wanda’s itinerary preview to confirm or cancel it.')
+    } else if (importAction) {
+      const plans = [...pending].filter(([, entry]) =>
+        entry.prompt.type === 'planImport' && entry.senderId === context.senderId && entry.expiresAt > now)
+      if (plans.length !== 1) return clarify(undefined, plans.length
+        ? 'Reply directly to the itinerary preview you want to confirm or cancel.'
+        : 'There’s no open itinerary preview. Send @Wanda import itinerary to start.')
+      selected = plans[0]
     } else if (explicit) {
       const active = [...pending].filter(
         ([, entry]) => entry.senderId === context.senderId && entry.expiresAt > now,
@@ -376,6 +392,15 @@ export function createWandaClarifications(options) {
 
     if (selected) {
       const [id, entry] = selected
+      if (entry.prompt.type === 'planImport') {
+        const confirmation = wandaConversationText(context.text).replace(/^answer\s+/i, '')
+        if (importAction === 'cancel' || (!importAction && /^(?:cancel|never mind|stop)[.!]?$/i.test(confirmation)))
+          return { ...clarify(undefined, 'Okay, I left the itinerary as it was.'), consumed: id }
+        if (importAction === 'confirm' || /^(?:yes|confirm|go ahead|apply it)[.!]?$/i.test(confirmation))
+          return { feature: 'clarify', parsed: { planReview: entry.prompt }, consumed: id }
+        return clarify(undefined, 'Reply “confirm” to apply this plan, or “cancel” to leave the board as it is.')
+      }
+      if (importAction) return clarify(undefined, 'Reply to Wanda’s itinerary preview to confirm or cancel it.')
       if (entry.prompt.type === 'model') {
         if (!modelEnabled) return { ignore: true }
         const answer = wandaConversationText(context.text).trim().replace(/^answer\s+/i, '')

@@ -9,6 +9,7 @@ import { destinationVote } from './vote-command.mjs'
 import { linkMessage } from './link-message.mjs'
 import { createAcknowledgmentQueue } from './zerosettle-ack.mjs'
 import { exactWithModel, modelReplay } from './wanda-model-route.mjs'
+import { itineraryImportText } from './wanda-plan-import.mjs'
 import './zerosettle-env.mjs'
 
 export { normalizeHandle, zeroSettleSenderId } from './zerosettle-protocol.mjs'
@@ -126,6 +127,7 @@ export function createZeroSettleAdapter({ config = zeroSettleConfig(), executePi
     const parsed = linkMessage(message.text)
     const explicit = language && hasLiteralWandaAddress(message.text)
     const addressedLink = explicit && parsed.urls.length && !wandaConversationText(parsed.comment)
+    const importing = !!config.boardCommand && itineraryImportText(message.text) !== null
     const timestamp = Number.isSafeInteger(message.ts_ms) && message.ts_ms > 0 ? message.ts_ms : null
     const passive = () => {
       if (!destinationVote(message.text) && !parsed.voteText && !parsed.urls.length && !timestamp)
@@ -147,7 +149,7 @@ export function createZeroSettleAdapter({ config = zeroSettleConfig(), executePi
     let placeCommand = place ?? places?.selection(context)
     if (places?.observe(context) === false) return json(res, 503, { error: 'could not persist; retry' })
     // Hold a link only when it can pair with a map request. Addressed model actions remain exclusive.
-    if (!budgetCommand && (placeCommand || !command)) {
+    if (!importing && !budgetCommand && (placeCommand || !command)) {
       const split = places?.split(context, placeCommand)
       if (split?.response) return json(res, split.response.status, split.response.body)
       placeCommand = split?.parsed ?? placeCommand
@@ -174,7 +176,7 @@ export function createZeroSettleAdapter({ config = zeroSettleConfig(), executePi
       if (response.status === 200) feature.resume()
       return response
     }
-    const exact = budgetCommand ? { feature: 'budget', parsed: budgetCommand }
+    const exact = importing ? null : budgetCommand ? { feature: 'budget', parsed: budgetCommand }
       : placeCommand ? { feature: 'place', parsed: placeCommand }
         : pollCommand ? { feature: 'poll', parsed: pollCommand }
           : listCommand && (model || listCommand.action !== 'add' || listCommand.valid ||
@@ -194,7 +196,7 @@ export function createZeroSettleAdapter({ config = zeroSettleConfig(), executePi
       const response = dispatch(natural, true)
       return json(res, response.status, response.body)
     }
-    if (model && !parsed.voteText && !destinationVote(message.text)) {
+    if (model && (importing || natural?.pendingModel?.prompt.draft === 'plan_import' || (!parsed.voteText && !destinationVote(message.text)))) {
       const accepted = model.accept(context, natural?.pendingModel, (route) => dispatch(route, true))
       if (accepted) return json(res, accepted.status, accepted.body)
     }
