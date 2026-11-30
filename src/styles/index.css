@@ -2,10 +2,9 @@
 @import "@fontsource-variable/fredoka";
 
 /*
- * DESIGN TOKENS — mirrored from the Wander Figma file (PYB2sWoeI5mCYSt1RSUcxg).
- * Figma is the source of truth. When a value changes in Figma, change it HERE and
+ * DESIGN TOKENS — originally taken from the Wander Figma file (PYB2sWoeI5mCYSt1RSUcxg).
+ * This block is the source of truth for the app's look: change a value HERE and
  * nowhere else; components only reference these tokens (never raw hex / px).
- * See docs/FIGMA_WORKFLOW.md for the iteration loop.
  */
 @theme {
   /* Typography — Figma: Fredoka (Regular 400 / Medium 500 / SemiBold 600 / Bold 700) */

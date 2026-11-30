@@ -1,11 +1,11 @@
 # wander — prototype
 
-Real-time collaborative trip planner. React 19 + Vite + Tailwind v4 + Yjs. **Skeleton**: every screen from the Figma file works end-to-end but is unpolished.
+Real-time collaborative trip planner. React 19 + Vite + Tailwind v4 + Yjs. **Skeleton**: every screen from the original design works end-to-end but is unpolished.
 
 ```bash
 npm install
 npm run dev        # web on :5173 and the sync relay on :1234
-npm test           # budget/settle math (matches the Figma budget frames)
+npm test           # budget/settle math, relay, hosted and Wanda tests
 npm run build
 ```
 
@@ -38,7 +38,7 @@ Local demo limits: anyone with a trip link can edit it (that's the invite model)
 - **Votes:** key `widget|option|sessionId` → one vote per option per user, no write conflicts.
 - **Simulated AI / deal scraper:** `src/features/ai/generate.ts` waits 2.5–5s and returns hardcoded data (`src/collab/greece.ts`).
 
-See `docs/FIGMA_WORKFLOW.md` and `figma.map.json` for the Figma → code process.
+The first screens were built from a Figma file; `docs/FIGMA_WORKFLOW.md` and `figma.map.json` keep that history for reference. Design changes are made directly in code (tokens live in `src/styles/index.css`); there is no Figma-first rule.
 
 ## Local pilot milestone 1: message → destination vote
 

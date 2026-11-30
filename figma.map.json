@@ -1,5 +1,5 @@
 {
-  "$comment": "Source of truth linking code to Figma. File: https://www.figma.com/design/PYB2sWoeI5mCYSt1RSUcxg/Wander . When a frame changes in Figma, find its entry here to see which files to update. nodeIds use the colon form (URL node-id=1-4 -> 1:4).",
+  "$comment": "Historical reference: which code first came from which frame of the original Figma file (https://www.figma.com/design/PYB2sWoeI5mCYSt1RSUcxg/Wander). Figma is not the source of truth and new UI does not need an entry here. nodeIds use the colon form (URL node-id=1-4 -> 1:4).",
   "fileKey": "PYB2sWoeI5mCYSt1RSUcxg",
   "screens": {
     "landing":            { "nodes": ["79:2"], "code": ["src/features/landing/Landing.tsx"], "status": "placeholder" },

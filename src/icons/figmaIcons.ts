@@ -4,8 +4,8 @@
  * icons render with `currentColor`, so the surrounding text color themes them
  * exactly like Figma's per-context fills (#422F0E / #FFFAEA / #F8EBB5).
  *
- * To refresh after a Figma change: re-export the `icon-*` frames (SVG) and update
- * the matching entry. `size` is the native Figma frame size (viewBox).
+ * This file is now the source of truth for icons: edit or add entries directly.
+ * `size` is the native frame size (viewBox).
  */
 export interface FigmaIcon {
   size: number
@@ -213,7 +213,7 @@ export const figmaIcons = {
       'M2.25 7.875H15.75M6 2.25V5.25M12 2.25V5.25',
     ],
   },
-  /** Not in the Figma file yet (close "x" in the notifications panel) — design it in Figma, then swap. */
+  /** Close "x" for the notifications panel (drawn in code; not from the original Figma file). */
   close: { size: 20, sw: 1.83333, d: ['M5 5L15 15M15 5L5 15'] },
 } as const satisfies Record<string, FigmaIcon>
 
