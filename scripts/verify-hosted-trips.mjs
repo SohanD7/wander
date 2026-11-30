@@ -477,7 +477,7 @@ try {
   assert.equal(duplicateRename.duplicate, true)
 
   const flipFlops = await (await post(A, 48, '@Wanda add flip flops to our packing list')).json()
-  assert.equal(flipFlops.reply, 'Added 1 item to Packing.')
+  assert.equal(flipFlops.reply, 'Added flip flops to Packing.')
   await observer.getByRole('checkbox', { name: 'flip flops', exact: true }).waitFor()
 
   await post(A, 32, 'Wanda make a travel checklist with chargers and rain jackets')
@@ -556,13 +556,13 @@ try {
   for (const [id, chatter] of [
     [74, 'Can anyone help with the trip?'],
     [75, 'Wanda help is on the way'],
-    [76, 'Did you ask @Wanda for help?'],
+    [76, 'The example said “ask @Wanda for help”.'],
   ]) {
     const result = await (await post(A, id, chatter)).json()
     assert.equal(result.ignored, 'unsupported command')
   }
   assert.equal(deliveries.length, from)
-  const unknownText = '@Wanda teleport us'
+  const unknownText = 'Could you teleport us, @Wanda?'
   const unknown = await askForHelp(77, unknownText)
   assert.equal(unknown.reply.reply, 'I didn’t catch that. Try @Wanda help for examples.')
   assert.equal((await (await post(A, 77, unknownText)).json()).duplicate, true)
@@ -612,26 +612,26 @@ try {
   await otherBudget.getByText('Alex: USD 725.50', { exact: true }).waitFor()
   assert.match((await worked(88, budgetHelp.shortcuts[1])).reply, /^Your budget is USD 725\.50 per person\./)
 
-  await worked(89, budgetHelp.shortcuts[3], 'Trip budget target set to USD 500.00 for the group.')
+  await worked(89, budgetHelp.shortcuts[3], 'Set the group budget to USD 500.00.')
   await otherBudget.getByText('USD 500.00', { exact: true }).waitFor()
   await budgetCard.getByRole('button', { name: 'Edit trip target' }).click()
   await page.getByLabel('Amount', { exact: true }).fill('550')
   await page.getByRole('button', { name: 'Save trip target' }).click()
   await otherBudget.getByText('USD 550.00', { exact: true }).waitFor()
-  await worked(90, budgetHelp.shortcuts[4], 'Trip budget target is USD 550.00 for the group.')
+  await worked(90, budgetHelp.shortcuts[4], 'The group budget is USD 550.00.')
   const bobBudget = await (await post(A, 99, budgetHelp.shortcuts[0], bob)).json()
   assert.equal(bobBudget.changed, true)
   const bobClear = await (await post(A, 100, budgetHelp.shortcuts[2], bob)).json()
-  assert.equal(bobClear.reply, 'Your budget preference is cleared.')
+  assert.equal(bobClear.reply, 'Cleared your personal budget.')
   await otherBudget.getByText('Alex: USD 725.50', { exact: true }).waitFor()
 
   // With a USD target, both the documented ISO form and the native mention with a dollar amount resolve to USD.
   assert.equal(budgetHelp.shortcuts[5], '@Wanda expense USD 84.50 | Dinner')
   const expenseText = 'Wanda expense $84.50 | Dinner'
   from = deliveries.length
-  const dinner = await worked(91, expenseText, 'Logged $84.50 for Dinner.')
+  const dinner = await worked(91, expenseText, 'Added Dinner for $84.50, split evenly across all 2 travelers.')
   assert.ok(dinner.expenseId)
-  await expectDelivery(from, (payload) => payload.text === 'Logged $84.50 for Dinner.')
+  await expectDelivery(from, (payload) => payload.text === 'Added Dinner for $84.50, split evenly across all 2 travelers.')
   await otherBudget.getByText('USD 126.50', { exact: true }).waitFor()
   await otherBudget.getByText('USD 423.50', { exact: true }).waitFor()
   await otherBudget.getByText('Alex: USD 725.50', { exact: true }).waitFor()
@@ -889,7 +889,7 @@ try {
     await (await post(C, id, text, sender, reply)).json()
   const dinnerMessage = 'Wanda, I covered $85.43 for dinner. Split it between me, Alex Reed, and Maya'
   const dinnerSplit = await splitPost(201, dinnerMessage)
-  assert.match(dinnerSplit.reply, /^Logged \$85\.43 for dinner, split evenly among 3 selected members\.$/)
+  assert.match(dinnerSplit.reply, /^Added dinner for \$85\.43, split between you, Alex Reed, and Maya\.$/)
   assert.ok(
     (await splitPost(202, 'Wanda, log $60 for the airport ride. Alex Reed and Maya are splitting it'))
       .expenseId,
@@ -976,10 +976,10 @@ try {
   from = deliveries.length
   assert.ok(
     (await splitPost(203, 'Wanda, I covered $0.04 for tea. Split with Alex')).reply.startsWith(
-      'Which “Alex”?',
+      'Which Alex did you mean?',
     ),
   )
-  const choice = await expectDelivery(from, (payload) => payload.text?.startsWith('Which “Alex”?'))
+  const choice = await expectDelivery(from, (payload) => payload.text?.startsWith('Which Alex did you mean?'))
   assert.match(choice.payload.text, /1\. Alex Reed\n2\. Alex Lee/)
   assert.equal((await splitPost(204, '1', bob, { id: choice.id })).ignored, 'unmatched clarification')
   assert.equal(
@@ -988,7 +988,7 @@ try {
   )
   assert.equal((await splitBoard()).expenses.length, 2)
   const missingParticipant = await splitPost(205, 'Wanda, I paid USD 8 for cocoa. Split with Morgan')
-  assert.equal(missingParticipant.reply, 'I couldn’t find “Morgan”. Who should take that share?')
+  assert.equal(missingParticipant.reply, 'I couldn’t find Morgan on the trip. Who should take that share?')
   assert.equal((await splitBoard()).expenses.length, 2)
   await expectDelivery(from, (payload) => payload.text === missingParticipant.reply)
 
@@ -1036,7 +1036,7 @@ try {
     ])
   }
   const chosen = await splitPost(206, '1', payer, { id: choice.id, guid: choice.guid })
-  assert.equal(chosen.reply, 'Logged $0.04 for tea, split evenly among 1 selected member.')
+  assert.equal(chosen.reply, 'Added tea for $0.04, all on Alex Reed’s share.')
   assert.equal((await splitPost(206, '1', payer, { id: choice.id, guid: choice.guid })).duplicate, true)
   await row(sharePage, 'tea').getByText('Split details · 1 person').waitFor()
   await splitPost(207, 'Wanda, my budget is $600')
@@ -1049,12 +1049,12 @@ try {
   )
   assert.equal(
     (await splitPost(212, 'Wanda I paid USD $85.43 for breakfast')).reply,
-    'Logged $85.43 for breakfast, split evenly among 4 trip members.',
+    'Added breakfast for $85.43, split evenly across all 4 travelers.',
   )
   await row(sharePage, 'breakfast').getByText('Split details · 4 people').waitFor()
   assert.equal((await splitPost(213, 'I paid $17 for lunch')).ignored, 'unsupported command')
   const cocoa = await splitPost(214, '@Wanda answer Maya')
-  assert.equal(cocoa.reply, 'Logged $8.00 for cocoa, split evenly among 1 selected member.')
+  assert.equal(cocoa.reply, 'Added cocoa for $8.00, all on Maya’s share.')
   assert.deepEqual(
     (await splitBoard()).expenses.find((expense) => expense.id === cocoa.expenseId).splitAmong,
     [zeroSettleSenderId(bob)],

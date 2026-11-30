@@ -1,4 +1,4 @@
-import { wandaCommandText } from './wanda-command.mjs'
+import { wandaConversationText } from './wanda-command.mjs'
 import { linkMessage } from './link-message.mjs'
 import { parseWandaList, listKey } from './zerosettle-lists.mjs'
 import { parseWandaPlace } from './zerosettle-places.mjs'
@@ -6,6 +6,8 @@ import { parseWandaPoll } from './zerosettle-polls.mjs'
 import { tripMoney } from './zerosettle-budget.mjs'
 import { CURRENCY_PRECISION } from '../src/collab/pilot-budget.mjs'
 import { modelText } from './wanda-claude.mjs'
+import { expenseSubject } from './wanda-replies.mjs'
+import { buildItinerary, itineraryRequest } from './wanda-itinerary.mjs'
 
 const moneyKinds = ['expense', 'personal_budget', 'group_target', 'hypothetical', 'correct']
 const budgetKinds = [
@@ -21,20 +23,33 @@ const currencies = new RegExp('\\b(' + Object.keys(CURRENCY_PRECISION).join('|')
 const singleLine = (s) =>
   typeof s === 'string' && !!s.trim() && !s.includes('|') && [...s].every((c) => c.charCodeAt(0) >= 32)
 const reply = (text, prompt) => ({ feature: 'clarify', parsed: { reply: text, prompt } })
-const clarify = (reason, title) =>
-  ({
-    amount: 'How much was it? Reply with the exact amount, like USD 85.43.',
-    currency: 'Which currency should I use? Reply with the code, like USD.',
-    kind: 'Is that your personal budget, the group target, or an expense?',
+const tryCommand = (command) => reply('Try this for now:\n' + command)
+function clarify(reason, title, original, draft) {
+  const subject = expenseSubject(title, original)
+  const outingType = typeof title === 'string' && / (game|match|show|concert)$/i.exec(title)
+  const outing = outingType ? expenseSubject(title.slice(0, outingType.index), original) : subject
+  const prices = [...new Set(original.match(/[$€£¥]\s*\d+(?:\.\d+)?\b/g) ?? [])]
+  const price = prices.length === 1 ? prices[0] : 'that'
+  return {
+    amount: /\d[.,]{2,}\d/.test(original)
+      ? 'What was the exact amount?'
+      : ['personal_budget', 'group_target'].includes(draft)
+        ? 'What amount should I use for the budget?'
+        : subject ? `How much did ${subject} cost?` : 'How much did it cost?',
+    currency: 'Which currency should I use? You can reply with a code like USD.',
+    kind: `Is ${price} your own budget, the group budget, or an expense?`,
     reference: 'Which expense or budget should I update?',
-    split: 'Who should split it? Reply with their names as shown on the trip.',
+    split: subject ? `Who should share ${subject}?` : 'Who should share the cost?',
     trip_idea:
-      title && singleLine(title)
-        ? `Are you thinking of adding ${/\b(?:game|match|show|concert)$/i.test(title) && !/^(?:a|an|the) /i.test(title) ? 'a ' : ''}${title.slice(0, 100)} to the trip?`
+      outing
+        ? `Are you thinking of adding ${outingType ? 'a ' + outing + ' ' + outingType[1] : outing} to the trip?`
         : 'Is that something you’d like to add to the trip?',
     multiple: 'Which change should I make first?',
-    details: 'Could you include the trip details you want me to use?',
-  })[reason]
+    details: 'What details should I use for the trip?',
+    itinerary_destination: 'Where are you headed? Reply with the city or area, or say @Wanda answer followed by the place.',
+    itinerary_days: 'Which one to three days would you like to plan first?',
+  }[reason]
+}
 const noQuotes = (text) => text.replace(/^\s*>.*$/gm, '').replace(/“[^”]*”|"[^"]*"/g, '')
 const hypothetical = (text) =>
   /\b(?:what if|hypothetically|if (?:i|we|you) (?:paid|pay|spent|spend|covered|cover|put)|what would (?:that|it) be)\b/i.test(
@@ -62,6 +77,7 @@ export function capabilities(config) {
   return [
     'board',
     'link',
+    'itinerary',
     ...(config.polls ? ['poll'] : []),
     ...(config.lists ? ['checklist'] : []),
     ...(config.places ? ['place'] : []),
@@ -69,8 +85,10 @@ export function capabilities(config) {
   ]
 }
 
-export function modelFailure(context, pending, config) {
-  const text = wandaCommandText(context.text) ?? context.text
+export function modelFailure(context, pending, config, planning) {
+  const text = wandaConversationText(context.text)
+  if (planning)
+    return reply('I couldn’t put together a plan just now. Try asking again with the destination and number of days.')
   // Failure help is intentionally narrower than the set of messages sent to the model.
   if (
     config.budgets &&
@@ -79,17 +97,17 @@ export function modelFailure(context, pending, config) {
         text,
       ))
   )
-    return reply('I couldn’t read that just now. Try @Wanda expense USD 85.43 | Dinner.')
+    return tryCommand('@Wanda expense USD 85.43 | Dinner')
   if (config.budgets && /\bbudget\b/i.test(text))
-    return reply('I couldn’t read that just now. Try @Wanda budget USD 600 per person.')
+    return tryCommand('@Wanda budget USD 600 per person')
   if (config.polls && /\b(?:poll|vote (?:on|between))\b/i.test(text))
-    return reply('I couldn’t read that just now. Try @Wanda poll Where? | Market | Museum.')
+    return tryCommand('@Wanda poll Where? | Market | Museum')
   if (config.lists && /\b(?:packing list|checklist)\b/i.test(text))
-    return reply('I couldn’t read that just now. Try @Wanda list Packing | Sunscreen.')
+    return tryCommand('@Wanda list Packing | Sunscreen')
   if (config.places && /\b(?:save a place|save this place|add a place)\b/i.test(text))
-    return reply('I couldn’t read that just now. Try @Wanda place Pike Place Market, Seattle.')
+    return tryCommand('@Wanda place Pike Place Market, Seattle')
   if (/\b(?:board|trip|canvas) link\b/i.test(text))
-    return reply('I couldn’t read that just now. Try @Wanda board.')
+    return tryCommand('@Wanda board')
   return null
 }
 
@@ -126,11 +144,28 @@ function moneyEvidence(doc, decision, text, pending, previousCurrency) {
   return { amount, ...value, symbol }
 }
 
-export function decisionRoute({ decision, context, doc, config, language, pending, reference }) {
+export function decisionRoute({ decision, context, doc, config, language, pending, reference, planning, itineraryContext }) {
   const { kind, reason, title, newTitle, items = [], split } = decision
-  const text = ((pending?.answer ?? wandaCommandText(context.text)) || context.text).trim()
+  const text = (pending?.answer ?? wandaConversationText(context.text)).trim()
   const original = modelText([pending?.prompt.original, text].filter(Boolean).join('\n'))
-  const ask = (reason, draft) => reply(clarify(reason, title), { type: 'model', reason, original, draft })
+  const ask = (reason, draft) => reply(clarify(reason, title, original, draft), { type: 'model', reason, original, draft })
+  const planningQuestion = reason === 'itinerary_destination' || reason === 'itinerary_days'
+  if (planning || itineraryRequest(text)) {
+    if (kind === 'itinerary') {
+      const proposed = buildItinerary(decision, original, itineraryContext)
+      return proposed
+        ? { feature: 'clarify', parsed: proposed }
+        : ask('itinerary_destination', 'itinerary')
+    }
+    if (kind === 'clarify' && planningQuestion) return ask(reason, 'itinerary')
+    if (kind === 'unsupported') return reply('I can suggest an itinerary here. To save it, add the stops in the Itinerary tab.')
+    if (kind === 'none') return null
+    if (kind === 'clarify' && reason === 'multiple') return ask(reason)
+    if (modelWrites(kind)) return reply('Are you asking for itinerary ideas or a board update? Send the update as a separate request.')
+    return reply('I can suggest or adjust an itinerary here. What would you like to change?')
+  } else if (kind === 'itinerary' || (kind === 'clarify' && planningQuestion)) {
+    return null
+  }
   const feature = budgetKinds.includes(kind)
     ? 'budgets'
     : kind.startsWith('list_')
@@ -141,10 +176,14 @@ export function decisionRoute({ decision, context, doc, config, language, pendin
           ? 'places'
           : null
   if (feature && !config[feature])
-    return reply('That trip feature is turned off. See @Wanda help for what’s available.')
+    return reply('That’s turned off for this trip. Try @Wanda help to see what’s available.')
   if (kind === 'none') return null
   if (kind === 'clarify') return ask(reason, decision.draft ?? pending?.prompt.draft)
-  if (kind === 'unsupported') return reply('I can save a ticket link or help plan the outing on the board.')
+  if (kind === 'unsupported') {
+    return /\btickets?\b/i.test(text)
+      ? reply('I can save the ticket link to the board if you send it over.')
+      : reply('I can help plan it on the board. Is there a place or link you want to save?')
+  }
   if (
     modelWrites(kind) &&
     /\b(?:and(?: also)?|then|also)\s+(?:log|record|add|set|clear|remove|create|start|rename|save|vote)\b/i.test(

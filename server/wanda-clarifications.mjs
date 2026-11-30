@@ -7,7 +7,7 @@ import {
   wandaHelpReply,
   wandaHelpIntent,
 } from './wanda-language.mjs'
-import { hasLiteralWandaAddress, wandaCommandText } from './wanda-command.mjs'
+import { hasLiteralWandaAddress, wandaCommandText, wandaConversationText, WANDA_HELP_NUDGE } from './wanda-command.mjs'
 import { linkMessage } from './link-message.mjs'
 import { listKey } from './zerosettle-lists.mjs'
 import { editCanvas } from './hosted/edits.mjs'
@@ -46,13 +46,13 @@ const replyMaps = [
 export function createWandaClarifications(options) {
   const { config } = options
   const clock = options.clock ?? Date.now
-  if (!config?.naturalLanguage) return null
+  if (!config?.naturalLanguage && !config?.boardCommand) return null
   const feature = createCommandFeature({
     ...options,
     enabled: true,
     mapName: deliveryMap,
     commandName: receiptName,
-    apply(doc, context, { prompt, reply, rename }) {
+    apply(doc, context, { prompt, reply, rename, itinerary }) {
       if (rename) {
         editCanvas(doc, context.senderId, context.name, {
           action: 'field',
@@ -73,6 +73,7 @@ export function createWandaClarifications(options) {
       return {
         changed: false,
         ...(prompt ? { asked: true } : {}),
+        ...(itinerary ? { itinerary: { ...itinerary, expiresAt: clock() + TTL } } : {}),
         reply: reply ?? clarificationQuestion(prompt),
       }
     },
@@ -219,14 +220,14 @@ export function createWandaClarifications(options) {
     const ask = (reply, index, choices) =>
       clarify('budget', reply, { type: 'expense-split', intent: draft, index, choices })
     if (!parsed.split.length)
-      return ask('Who should share this expense? Reply with their names as shown on the trip.', null)
+      return ask(`Who should share ${parsed.label || 'this expense'}?`, null)
     const roster = doc.getMap('pilotRoster')
     const members = [...roster.values()]
     const ids = new Set()
     for (const [index, requested] of parsed.split.entries()) {
       if (typeof requested !== 'string') {
         if (!roster.has(requested.id))
-          return ask('That person is no longer on the trip. Who should take their share?', index)
+          return ask('That person left the trip. Who should take their share?', index)
         ids.add(requested.id)
         continue
       }
@@ -254,11 +255,11 @@ export function createWandaClarifications(options) {
         new Set(choices.map(({ label }) => personKey(label))).size === choices.length
       ) {
         const options = choices.map(({ label }, i) => `${i + 1}. ${label}`).join('\n')
-        return ask(`Which “${clip(requested)}”? Reply with a number.\n${options}`, index, choices)
+        return ask(`Which ${clip(requested)} did you mean? Reply with their name or number.\n${options}`, index, choices)
       }
       if (matches.length)
-        return ask(`Which “${clip(requested)}”? Reply with their full trip display name.`, index)
-      return ask(`I couldn’t find “${clip(requested)}”. Who should take that share?`, index)
+        return ask(`Which ${clip(requested)} did you mean? Try their full name from the board.`, index)
+      return ask(`I couldn’t find ${clip(requested)} on the trip. Who should take that share?`, index)
     }
     return execute({ ...parsed, ...money, splitAmong: [...ids] })
   }
@@ -377,7 +378,7 @@ export function createWandaClarifications(options) {
       const [id, entry] = selected
       if (entry.prompt.type === 'model') {
         if (!modelEnabled) return { ignore: true }
-        const answer = (address ?? context.text).trim().replace(/^answer\s+/i, '')
+        const answer = wandaConversationText(context.text).trim().replace(/^answer\s+/i, '')
         if (/^(?:cancel|never mind|stop)[.!]?$/i.test(answer))
           return { ...resolve(doc, { kind: 'cancel' }, context), consumed: id }
         return { pendingModel: { id, prompt: entry.prompt, answer } }
@@ -400,7 +401,7 @@ export function createWandaClarifications(options) {
     if (allowFresh && context.text.length <= 4000 && hasLiteralWandaAddress(context.text)) {
       const { urls, voteText } = linkMessage(context.text)
       if (!urls.length && !voteText)
-        return clarify(undefined, 'I didn’t catch that. Try @Wanda help for examples.')
+        return clarify(undefined, WANDA_HELP_NUDGE)
     }
     return null
   }
@@ -424,6 +425,23 @@ export function createWandaClarifications(options) {
     return null
   }
 
+  function itineraryFor(context, reference, useRecent) {
+    const own = (receipt) => receipt?.senderId === context.senderId && receipt.outcome?.itinerary?.expiresAt > clock()
+    const plan = (receipt) => {
+      const { destination, days, ideas } = receipt.outcome.itinerary
+      return { destination, days, ideas }
+    }
+    if (context.replyTo) return own(reference) ? plan(reference) : null
+    if (!useRecent) return null
+    const doc = feature.room()?.doc
+    if (!doc) return null
+    const receipts = doc.getMap('pilotMessageReceipts')
+    const latest = [...doc.getMap(deliveryMap)].reverse().find(([id, job]) => {
+      return job.state === 'sent' && job.chatId === context.chatId && own(receipts.get(id))
+    })
+    return latest ? plan(receipts.get(latest[0])) : null
+  }
+
   function record(doc, context, route) {
     if (route.consumed) doc.getMap(promptMap).delete(route.consumed)
     const receipts = doc.getMap('pilotMessageReceipts'),
@@ -431,7 +449,7 @@ export function createWandaClarifications(options) {
     receipts.set(context.messageId, { ...receipt, interpreted: true })
   }
 
-  return { ...feature, route, record, active, reference, resolve }
+  return { ...feature, route, record, active, reference, itineraryFor, resolve }
 }
 
 function shortModelAnswer(prompt, text) {
@@ -446,6 +464,8 @@ function shortModelAnswer(prompt, text) {
       return /^(?:(?:my|personal|group|trip) budget|(?:group |trip )?target|(?:an )?expense)[.!]?$/i.test(
         text,
       )
+    case 'itinerary_days':
+      return /^[123](?:\s+days?)?[.!]?$/i.test(text)
     default:
       return false
   }

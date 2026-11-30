@@ -112,10 +112,10 @@ describe('budget preferences in the existing trip document', () => {
       await post(message(833, '@Wanda expense EUR 60 | Museum'))
       await post(message(834, '@Wanda expense USD 42 | Train'))
       const ambiguous = await (await post(message(835, '@Wanda expense $84.50 | Dinner'))).json()
-      expect(ambiguous.reply).toContain('Include the currency code')
+      expect(ambiguous.reply).toContain('Which currency should I use?')
       expect(ledger.size).toBe(2)
       const exact = await (await post(message(836, '@Wanda expense USD 84.50 | Dinner'))).json()
-      expect(exact.reply).toBe('Logged $84.50 for Dinner.')
+      expect(exact.reply).toBe('Added Dinner for $84.50, split evenly across all 3 travelers.')
       expect(ledger.get(exact.expenseId)).toMatchObject({
         title: 'Dinner', currency: 'USD', minor: 8450, paidBy: idFor(config.testers[0]),
         splitAmong: config.testers.map(idFor),
@@ -232,7 +232,7 @@ describe('saved places and confirmed pins', () => {
     await fixture(async ({ post, doc, serverDoc, lookups, restart }) => {
       const event = message(920, '@Wanda place https://maps.app.goo.gl/sample')
       const saved = await (await post(event)).json()
-      expect(saved.reply).toContain('Location unknown')
+      expect(saved.reply).toContain('if you want to add a pin')
       expect(serverDoc().getMap('placeLocations').size).toBe(0)
       expect(lookups).toHaveLength(0)
       await until(() => doc.getMap('savedPlaces').has(saved.placeId))
@@ -446,7 +446,7 @@ describe('short reply-bound choices and durable map command fragments', () => {
       await post(a)
       await restart()
       const saved = await (await post(b)).json()
-      expect(saved.reply).toContain('Saved map link. Location unknown.')
+      expect(saved.reply).toContain('Saved the map link.')
       expect(serverDoc().getMap('savedPlaces').size).toBe(1)
       expect([...serverDoc().getMap('widgets').values()].filter((w) => w.type === 'note')).toHaveLength(0)
       await until(() => state(serverDoc(), b.message.id, 'pilotPlaceDeliveries') === 'sent')
@@ -467,7 +467,7 @@ describe('short reply-bound choices and durable map command fragments', () => {
       expect((await (await post(link)).json()).deferred).toBeTruthy()
       expect(serverDoc().getMap('savedPlaces').size).toBe(0)
       const direct = { ...withTime(1164, 'https://maps.app.goo.gl/target', 10000), message: { ...withTime(1164, 'https://maps.app.goo.gl/target', 10000).message, reply_to: { id: 1160 } } }
-      expect((await (await post(direct)).json()).reply).toContain('Saved map link')
+      expect((await (await post(direct)).json()).reply).toContain('Saved the map link')
       expect(serverDoc().getMap('savedPlaces').size).toBe(1)
     })
   })

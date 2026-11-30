@@ -107,7 +107,7 @@ try {
   assert.equal(await budget.count(), 1)
   const linkEvent = event(90005, '@Wanda place https://maps.app.goo.gl/sample')
   const unresolved = await post(linkEvent)
-  assert.ok(unresolved.reply.includes('Location unknown'))
+  assert.ok(unresolved.reply.includes('if you want to add a pin'))
   await places.getByLabel(`place label ${unresolved.placeId}`, { exact: true }).waitFor()
   await places.getByLabel(`place label ${unresolved.placeId}`, { exact: true }).fill('Weekend market link')
   await until(() => observer.getMap('savedPlaceLabels').get(unresolved.placeId) === 'Weekend market link')

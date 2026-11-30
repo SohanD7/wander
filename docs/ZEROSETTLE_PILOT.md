@@ -534,16 +534,16 @@ Existing numeric targets and ledger entries are read as USD. New targets and exp
 Use a test group with the budgets flag enabled and a board with an empty ledger. Leave the verified board open.
 
 1. Send `@Wanda budget USD 175 per person`. The reply starts “Your budget is USD 175.00 per person.” Your named row shows USD 175.00. Edit it on the board to USD 180, then send `@Wanda budget summary` and check for USD 180.00.
-2. Send `@Wanda budget target USD 500`. Expect “Trip budget target set to USD 500.00 for the group.” The target appears alongside your unchanged personal plan. `@Wanda budget target` reports it.
-3. Send `@Wanda expense $84.50 | Dinner`. Expect “Logged $84.50 for Dinner.” The budget card shows USD 84.50 spent and USD 415.50 remaining. In **Expenses**, one Dinner row lists you as payer and has an edit control.
-4. Send `@Wanda budget clear`. Expect “Your budget preference is cleared.” Your row returns to waiting. The target and Dinner stay in place.
+2. Send `@Wanda budget target USD 500`. Expect “Set the group budget to USD 500.00.” The target appears alongside your unchanged personal plan. `@Wanda budget target` reports it.
+3. Send `@Wanda expense $84.50 | Dinner`. Expect “Added Dinner for $84.50” The budget card shows USD 84.50 spent and USD 415.50 remaining. In **Expenses**, one Dinner row lists you as payer and has an edit control.
+4. Send `@Wanda budget clear`. Expect “Cleared your personal budget.” Your row returns to waiting. The target and Dinner stay in place.
 5. Send `@Wanda help` and `@Wanda help budget`. The main guide shows enabled topics. Budget help lists the exact planning and purchase commands. The hosted browser verifier repeats an identical provider event after a restart. A new human text has a different provider message ID.
 
 #### Hosted phone test for named splits
 
 Use a four-person test trip with distinct claimed names including Alex and Maya. Replace those names with the names on your board if needed. Leave **Expenses** open in two sessions.
 
-1. From a third participant, send `Wanda, I covered $85.43 for dinner. Split it between me, Alex, and Maya`. Expect “Logged $85.43 for dinner, split evenly among 3 selected members.” Open **Split details** to see two USD 28.48 shares and one USD 28.47 share.
+1. From a third participant, send `Wanda, I covered $85.43 for dinner. Split it between me, Alex, and Maya`. Expect “Added dinner for $85.43, split between you, Alex, and Maya.” Open **Split details** to see two USD 28.48 shares and one USD 28.47 share.
 2. From the same participant, send `Wanda, log $60 for the airport ride. Alex and Maya are splitting it`. Expect a two-member confirmation. The sender is still the payer. Only Alex and Maya each owe USD 30.00 for the ride.
 3. As the payer, edit Dinner. Under **Split with**, leave only Alex and Maya selected. The two sessions should show shares of USD 42.72 and USD 42.71. Settle Up should show USD 72.72 and USD 72.71 owed to the payer across both expenses. Total spent stays at USD 145.43 if the ledger started empty.
 4. Send `Wanda, I spent USD 8 on cocoa. Split with Morgan` using a name absent from the trip. Wanda asks who should take that share and no Cocoa row appears. Reply directly with `Maya` to log the purchase for Maya’s share.
@@ -798,6 +798,16 @@ Rename requests update the existing canvas checklist or poll by ID. Items, check
 
 With `ANTHROPIC_API_KEY` configured, hosted Wanda uses `claude-haiku-5-5` for addressed conversational requests and verified replies. Override with `WANDA_CLAUDE_MODEL`. Set `WANDA_CLAUDE_ENABLED=0` to return to local rules. Exact commands and help bypass inference. Standard link capture and destination votes keep their existing path. Unaddressed chat, outbound notifications and native poll vote events never invoke Claude.
 
+In a new group, `@wanda start a trip` asks for a name and gives a copyable example. Other direct mentions in that group point to the start command. Once a trip exists, Wanda sends its link for `@wanda start a trip`. On an active trip, an unhandled literal `@Wanda` mention gets a short help nudge, including when the model is unavailable. These replies do not change the board. Ordinary conversation stays quiet.
+
+### Conversational itinerary ideas
+
+- Try `What can we do in Monterey for two days? @Wanda`. A literal mention can be at either end of a request. Quoted examples, email addresses, and mentions inside links do not count as requests.
+- Try `@Wanda can you plan our trip?` for a destination question. Reply directly with the place, or use `@Wanda answer Monterey` while the question is open.
+- Reply directly to Wanda's itinerary with `Could we keep it indoors?`, or send `@Wanda make it cheaper` within 15 minutes. Wanda uses the requester's own recent delivered plan in that group.
+- Replies suggest one to three days of general activities, without creating itinerary rows, changing budgets, or saving links from the planning conversation. Add confirmed stops in the Itinerary tab. Verify local conditions and venue details separately.
+- The interpreter receives redacted text and narrowly scoped context. Wander checks the destination against the request or the requester's saved plan, renders only approved activity descriptions, and isolates planning replies from board-write handlers. Clear requests for secrets, prompt overrides, and dangerous instructions receive a trip-focused redirect. Signed delivery, group membership, replay checks, and the model quota still apply.
+
 The relay verifies the event and participant, persists an inference claim, then acknowledges the webhook. A PostgreSQL counter caps calls across trips per UTC day (default 100 through `WANDA_CLAUDE_DAILY_CAP`). Calls have an 8-second timeout by default (`WANDA_CLAUDE_TIMEOUT_MS`) and a 650-token output limit. An interrupted, timed-out, or failed call will not be retried for the same message; exact commands still work. Service logs contain the outcome, status, latency and error category. The model sees the addressed text with sensitive identifiers and URLs removed, feature availability and trip currency, plus a single pending clarification when needed. Wander checks IDs, amounts, permissions and trip state before saving.
 
 - Public health: `GET /health`. Configured interpreter, model and Render commit: `GET /health/wanda`.
@@ -810,4 +820,4 @@ Phone rehearsal in a test group:
 2. `Wanda, dinner came to USD $85.43 and it went on my card.` logs one Dinner expense with the sender as payer and confirms the default group split.
 3. `Wanda, I paid 85..43 for dinner` asks for the exact amount. The ledger is unchanged.
 4. `@Wanda what about the Seahawks?` asks if you’re thinking of adding a game to the trip.
-5. `@Wanda name three NFL players` produces no reply and no canvas change.
+5. `@Wanda name three NFL players` points to `@Wanda help` and leaves the canvas unchanged. The same request as unaddressed group chatter gets no reply.

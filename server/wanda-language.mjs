@@ -19,6 +19,7 @@ const defaultQuestion = 'What should we do?'
 const topicNames = {
   trip: 'trip',
   board: 'trip',
+  itinerary: 'trip',
   polls: 'polls',
   votes: 'polls',
   lists: 'lists',
@@ -36,12 +37,13 @@ export function wandaHelpReply(topic, config, doc) {
     {
       topic: 'trip',
       title: 'Trip & board',
-      overview: 'Start a trip or open its board. @Wanda help trip',
+      overview: (config.claudeEnabled ? 'Start a trip, open its board, or get itinerary ideas.' : 'Start a trip or open its board.') + ' @Wanda help trip',
       lines: [
         'Start a trip in a new group',
         '@Wanda start a trip Weekend plans',
         'Get the board link',
         '@Wanda board',
+        ...(config.claudeEnabled ? ['Ask for day-by-day ideas', '@Wanda what can we do in Monterey for two days?'] : []),
       ],
     },
     {

@@ -8,7 +8,7 @@ import { WebSocketServer } from 'ws'
 import { startServer } from '../relay.mjs'
 import { verifyZeroSettleSignature, zeroSettleConfig } from '../zerosettle.mjs'
 import { providerMessageId, normalizeHandle, zeroSettleSenderId } from '../zerosettle-protocol.mjs'
-import { wandaCommandText } from '../wanda-command.mjs'
+import { hasLiteralWandaAddress, wandaCommandText } from '../wanda-command.mjs'
 import { interpretWanda } from '../wanda-language.mjs'
 import { claudeConfig } from '../wanda-claude.mjs'
 import { sendZeroSettleText } from '../zerosettle-ack.mjs'
@@ -260,6 +260,7 @@ export async function startHosted(opts = {}) {
     }
   }
   query("UPDATE wander_reply SET state='uncertain' WHERE state='sending'")
+  query("UPDATE wander_pretrip_reply SET state='uncertain' WHERE scope=$1 AND state='sending'", [scope])
   query("UPDATE wander_challenge SET state='uncertain' WHERE state='sending'")
   async function groupReply(t, id) {
     const claimed = query(
@@ -286,6 +287,35 @@ export async function startHosted(opts = {}) {
       e.flush()
     }
   }
+  async function preTripReply(chat, line, id) {
+    const key = [scope, line, chat, id]
+    const [claimed] = query(
+      `UPDATE wander_pretrip_reply SET state='sending'
+       WHERE scope=$1 AND line=$2 AND chat=$3 AND message=$4 AND state='pending' RETURNING body`,
+      key,
+    )
+    if (!claimed) return
+    const result = await sendZeroSettleText({
+      config,
+      chatId: chat,
+      text: claimed.body,
+      signal: new AbortController().signal,
+      fetchImpl: transport({ chat, line }),
+    })
+    query(
+      'UPDATE wander_pretrip_reply SET state=$5 WHERE scope=$1 AND line=$2 AND chat=$3 AND message=$4',
+      [...key, result.state],
+    )
+  }
+  function queueGroupNudge(chat, line, id, text) {
+    const queued = query(
+      `INSERT INTO wander_pretrip_reply(scope,line,chat,message,state,body)
+       VALUES ($1,$2,$3,$4,'pending',$5) ON CONFLICT DO NOTHING RETURNING message`,
+      [scope, line, chat, id, text],
+    )
+    void preTripReply(chat, line, id).catch(() => {})
+    return { ok: true, duplicate: !queued.length }
+  }
   async function webhook(req, res, raw, json) {
     if (req.headers['content-type']?.split(';')[0] !== 'application/json')
       throw problem(415, 'Use application/json')
@@ -307,8 +337,10 @@ export async function startHosted(opts = {}) {
       h = normalizeHandle(m.handle),
       id = providerMessageId(m.id)
     if (!groupAllowed(chat) || !h || !id) throw problem(403, 'Group or participant unavailable')
-    if (typeof m.text === 'string' && m.text.includes(origin + '/join/'))
-      return json({ ignored: 'invitation' })
+    const textMessage = p.event === 'message.received' && (!m.kind || m.kind === 'message')
+    const explicit = textMessage && hasLiteralWandaAddress(m.text)
+    const containsInvite = typeof m.text === 'string' && m.text.includes(origin + '/join/')
+    if (containsInvite && !explicit) return json({ ignored: 'invitation' })
     const handles = await group(chat, line)
     let t = query('SELECT id,chat,line,title FROM wander_trip WHERE scope=$1 AND chat=$2 AND line=$3', [
       scope,
@@ -319,15 +351,32 @@ export async function startHosted(opts = {}) {
       if (t) transaction(() => rosterWrite(t, handles))
       throw problem(403, 'Participant unavailable')
     }
-    const cmd =
-      p.event === 'message.received' && (!m.kind || m.kind === 'message')
-        ? wandaCommandText(m.text)?.trim()
-        : ''
+    if (containsInvite) {
+      return json(queueGroupNudge(chat, line, id, 'I left the invite link out of the board. What would you like help with?'))
+    }
+    const cmd = textMessage ? wandaCommandText(m.text)?.trim() : ''
+    const missingName = /^start a trip[.!?]*$/i.test(cmd),
+      replyKey = [scope, line, chat, id]
     const title = /^start a trip\s+([^\r\n]{1,80})$/i.exec(cmd)?.[1].trim(),
       board =
+        missingName ||
         /^board$/i.test(cmd) ||
         (!settings.enabled && cmd && naturalLanguage && interpretWanda(m.text)?.kind === 'board')
-    if (!t && !title) return json({ ignored: 'Start a trip first' })
+    if (t && (explicit || missingName) && query(
+      'SELECT 1 FROM wander_pretrip_reply WHERE scope=$1 AND line=$2 AND chat=$3 AND message=$4',
+      replyKey,
+    ).length) {
+      void preTripReply(chat, line, id).catch(() => {})
+      return json({ ok: true, duplicate: true })
+    }
+    if (!t && !title) {
+      if (!explicit && !missingName) return json({ ignored: 'Start a trip first' })
+      const nextStep = '@Wanda start a trip California coast'
+      const text = missingName
+        ? 'What should we call the trip? Try ' + nextStep
+        : 'This group can start a trip with a name. Try ' + nextStep
+      return json(queueGroupNudge(chat, line, id, text))
+    }
     transaction(() => {
       if (!t)
         t = query(
@@ -595,6 +644,8 @@ export async function startHosted(opts = {}) {
     }
   })
   async function resumeWork() {
+    for (const r of query("SELECT chat,line,message FROM wander_pretrip_reply WHERE scope=$1 AND state='pending'", [scope]))
+      if (groupAllowed(r.chat)) void preTripReply(r.chat, r.line, r.message).catch(() => {})
     for (const t of query('SELECT id,chat,line,title FROM wander_trip WHERE scope=$1', [scope]).filter((t) =>
       groupAllowed(t.chat),
     )) {

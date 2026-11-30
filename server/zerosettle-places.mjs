@@ -143,7 +143,7 @@ export function createPilotPlaces(options) {
       if (!existing && places.size >= 100) return fail('The pilot has 100 saved places. Remove one before saving another.')
       if (!existing) places.set(id, { id, label: parsed.label, url: parsed.url, dedupeKey: key, createdAt: Date.now(), source: { senderId: context.senderId, name: context.name } })
       if (existing && validLocation(locations.get(id))) return { reply: 'That map link already has a saved location.', changed: false, placeId: id, widgetId }
-      return { reply: `${existing ? 'Already saved' : 'Saved'} map link. Location unknown. To save a pin, send @Wanda place with the place name and city.`, changed: !existing, placeId: id, widgetId }
+      return { reply: `${existing ? 'That link is already on the map' : 'Saved the map link'}. Send the place name and city if you want to add a pin.`, changed: !existing, placeId: id, widgetId }
     }
     if (parsed.action === 'locate' && !places.has(parsed.placeId)) return fail('I couldn’t find that saved place ID. Check @Wanda places.')
     const coordinates = parsed.coordinates

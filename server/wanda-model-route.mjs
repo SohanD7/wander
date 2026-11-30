@@ -1,6 +1,7 @@
 import { interpretClaude, modelText, requestIdentity } from './wanda-claude.mjs'
 import { capabilities, decisionRoute, modelFailure, modelWrites } from './wanda-model-actions.mjs'
-import { wandaCommandText } from './wanda-command.mjs'
+import { hasLiteralWandaAddress, wandaCommandText, wandaConversationText, WANDA_TRIP_ONLY } from './wanda-command.mjs'
+import { blockedModelRequest, itineraryFollowUp, itineraryRequest } from './wanda-itinerary.mjs'
 import { tripFinances } from '../src/collab/pilot-budget.mjs'
 
 const claims = 'pilotWandaModelClaims'
@@ -50,17 +51,30 @@ export function createWandaModel({ config, language, persistNow, service }) {
     if (!language.usable(room)) return null
     const { doc } = room
     const reference = language.reference(context)
+    const explicit = hasLiteralWandaAddress(context.text)
+    const text = pending?.answer ?? wandaConversationText(context.text)
+    const itineraryContext = language.itineraryFor(context, reference, explicit && itineraryFollowUp(text))
+    if (reference?.outcome?.itinerary && !itineraryContext) {
+      return explicit ? dispatch(null) : { status: 200, body: { ok: true, ignored: 'unavailable itinerary context' } }
+    }
     if (reference?.outcome?.asked && !pending) {
       if (
         !wandaCommandText(context.text) ||
         /^(?:answer\b|[A-Z]{3}[.!]?$|\d+[.!]?$)/i.test(wandaCommandText(context.text).trim())
       )
-        return { status: 200, body: { ok: true, ignored: 'closed clarification' } }
+        return explicit
+          ? dispatch(null)
+          : { status: 200, body: { ok: true, ignored: 'closed clarification' } }
     }
-    if (!pending && !reference && !wandaCommandText(context.text)?.trim()) return null
+    if (!pending && !reference && !(explicit ? text : wandaCommandText(context.text)?.trim())) return null
     if (doc.getMap('pilotMessageReceipts').has(context.messageId)) return null
     const replay = modelReplay(doc, context)
     if (replay) return replay
+    if (blockedModelRequest(text)) {
+      return explicit
+        ? dispatch({ feature: 'clarify', parsed: { reply: WANDA_TRIP_ONLY } })
+        : { status: 200, body: { ok: true, ignored: 'outside trip scope' } }
+    }
     if ((pending?.answer ?? context.text).length > 1800) {
       return dispatch({
         feature: 'clarify',
@@ -81,9 +95,11 @@ export function createWandaModel({ config, language, persistNow, service }) {
       /* Exact commands remain available when quota storage is unavailable. */
     }
     const input = pending ? { ...context, text: pending.answer } : context
+    const planning = Boolean(itineraryContext || pending?.prompt.draft === 'itinerary' || itineraryRequest(text))
     const meta = {
       capabilities: capabilities(config),
       tripCurrency: tripFinances(doc.getMap('meta').toJSON(), [...doc.getMap('expenses').values()]).preferred,
+      ...(itineraryContext ? { itineraryContext } : {}),
       ...(reference
         ? {
             replyToWanda:
@@ -113,26 +129,38 @@ export function createWandaModel({ config, language, persistNow, service }) {
     void interpret
       .then(async (result) => {
         if (stop.signal.aborted || !language.usable(room)) return
-        if (result.decision && modelWrites(result.decision.kind)) await config.refreshMembership?.()
+        if (!planning && result.decision && modelWrites(result.decision.kind)) await config.refreshMembership?.()
         if (stop.signal.aborted || !language.usable(room)) return
         if (config.memberAllowed && !config.memberAllowed(context.senderHandle)) return
-        if (pending && !language.active(pending.id, context)) return
+        if (pending && !language.active(pending.id, context)) {
+          if (explicit) dispatch({ feature: 'clarify', parsed: { reply: 'That question expired. Send your request again.' } })
+          return
+        }
         const route = result.decision
-          ? decisionRoute({ decision: result.decision, context, doc, config, language, pending, reference })
-          : modelFailure(context, pending, config)
+          ? decisionRoute({ decision: result.decision, context, doc, config, language, pending, reference, planning, itineraryContext })
+          : modelFailure(context, pending, config, planning)
         // Keep the original clarification open if inference failed or did not understand the answer.
         const applied = dispatch(
-          route && pending && result.decision ? { ...route, consumed: pending.id } : route,
+          route && pending && result.decision && (!planning || route.parsed?.itinerary || route.parsed?.prompt)
+            ? { ...route, consumed: pending.id }
+            : route,
         )
         logger({
-          outcome: route?.feature ?? 'silent',
+          outcome: route?.feature ?? (applied.body?.reply ? 'clarify' : 'silent'),
           status: applied.status,
           changed: !!applied.body?.changed,
           latency_ms: result.latencyMs,
           category: result.category,
         })
       })
-      .catch(() => logger({ outcome: 'silent', category: 'dispatch_error' }))
+      .catch(() => {
+        if (explicit && !stop.signal.aborted && language.usable(room) && !doc.getMap('pilotMessageReceipts').has(context.messageId)) {
+          try {
+            if (!config.memberAllowed || config.memberAllowed(context.senderHandle)) dispatch(null)
+          } catch { /* An unavailable room cannot safely persist a reply. */ }
+        }
+        logger({ outcome: 'error', category: 'dispatch_error' })
+      })
     return { status: 200, body: { ok: true, accepted: true } }
   }
 

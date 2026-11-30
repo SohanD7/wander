@@ -1,4 +1,4 @@
-import { wandaCommandText } from './wanda-command.mjs'
+import { hasLiteralWandaAddress, wandaCommandText, wandaConversationText, WANDA_HELP_NUDGE } from './wanda-command.mjs'
 import crypto from 'node:crypto'
 import { providerMessageId, normalizeHandle, zeroSettleSenderId } from './zerosettle-protocol.mjs'
 import { parseWandaBudget } from './zerosettle-budget.mjs'
@@ -67,7 +67,7 @@ export function createZeroSettleAdapter({ config = zeroSettleConfig(), executePi
   testerNames(config.testerNames) // fail closed, without echoing private values
   const testers = new Set(config.testers.map(normalizeHandle))
   const queue = createAcknowledgmentQueue({
-    config, send: sendAcknowledgment, fetchImpl,
+    config: { ...config, acknowledgments: config.acknowledgments || !!language }, send: sendAcknowledgment, fetchImpl,
     pending: () => ackStore.pending(config.tripId, config.chatId),
     claim: (id) => ackStore.claim(config.tripId, id, config.chatId),
     finish: (id, outcome) => ackStore.finish(config.tripId, id, outcome),
@@ -124,6 +124,8 @@ export function createZeroSettleAdapter({ config = zeroSettleConfig(), executePi
     if (duplicate) return json(res, duplicate.status, duplicate.body)
     const command = wandaCommandText(message.text)
     const parsed = linkMessage(message.text)
+    const explicit = language && hasLiteralWandaAddress(message.text)
+    const addressedLink = explicit && parsed.urls.length && !wandaConversationText(parsed.comment)
     const timestamp = Number.isSafeInteger(message.ts_ms) && message.ts_ms > 0 ? message.ts_ms : null
     const passive = () => {
       if (!destinationVote(message.text) && !parsed.voteText && !parsed.urls.length && !timestamp)
@@ -131,7 +133,7 @@ export function createZeroSettleAdapter({ config = zeroSettleConfig(), executePi
       const response = executePilotMessage({ ...context, tripId: config.tripId }, {
         allowLinks: true,
         correlation: timestamp ? { providerId: id, chatId: config.chatId, timestamp } : undefined,
-        acknowledgment: { enabled: !!config.acknowledgments, chatId: config.chatId },
+        acknowledgment: { enabled: !!config.acknowledgments || !!explicit, chatId: config.chatId },
       })
       if (response.status === 200 && response.body.cardIds?.length) queue.enqueue(response.body.messageId)
       return response
@@ -152,13 +154,19 @@ export function createZeroSettleAdapter({ config = zeroSettleConfig(), executePi
     }
 
     const features = { list: lists, poll: polls, budget: budgets, place: places, clarify: language }
+    const nudge = (reply = WANDA_HELP_NUDGE) => ({ feature: 'clarify', parsed: { reply } })
     const dispatch = (route, interpreted = false) => {
-      if (!route) return parsed.urls.length ? passive() : { status: 200, body: { ok: true } }
+      if (!route) {
+        if (parsed.urls.length && (!explicit || addressedLink)) return passive()
+        if (!explicit) return { status: 200, body: { ok: true } }
+        route = nudge()
+      }
       if (route.feature === 'link') return passive()
       if (route.feature === 'board') return config.boardCommand(context)
       const feature = features[route.feature]
       const unavailable = route.needs ?? route.feature
       if (!feature || (route.needs && !features[route.needs])) {
+        if (explicit) return dispatch(nudge('That’s turned off for this trip. Try @Wanda help to see what’s available.'), interpreted)
         return { status: 200, body: { ok: true, ignored: { poll: 'native polls disabled', list: 'checklist commands disabled',
           budget: 'budget commands disabled', place: 'place commands disabled' }[unavailable] ?? 'commands disabled' } }
       }
@@ -176,8 +184,12 @@ export function createZeroSettleAdapter({ config = zeroSettleConfig(), executePi
       const response = dispatch(exact)
       return json(res, response.status, response.body)
     }
-    const natural = language?.route(context, { allowFresh: !model, modelEnabled: !!model })
-    if (natural?.ignore) return ignore('unmatched clarification')
+    const natural = language?.route(context, { allowFresh: !model && !!config.naturalLanguage, modelEnabled: !!model })
+    if (natural?.ignore) {
+      if (!explicit) return ignore('unmatched clarification')
+      const response = dispatch(nudge(), true)
+      return json(res, response.status, response.body)
+    }
     if (natural?.feature) {
       const response = dispatch(natural, true)
       return json(res, response.status, response.body)
@@ -185,6 +197,10 @@ export function createZeroSettleAdapter({ config = zeroSettleConfig(), executePi
     if (model && !parsed.voteText && !destinationVote(message.text)) {
       const accepted = model.accept(context, natural?.pendingModel, (route) => dispatch(route, true))
       if (accepted) return json(res, accepted.status, accepted.body)
+    }
+    if (explicit && !parsed.voteText && !destinationVote(message.text)) {
+      const response = dispatch(null, true)
+      return json(res, response.status, response.body)
     }
     const bareAddChatter = language && listCommand && !/^\s*@/u.test(message.text)
     const response = listCommand && !bareAddChatter ? dispatch({ feature: 'list', parsed: listCommand }) : passive()
