@@ -1,6 +1,7 @@
 import { checklistItems } from '../../src/collab/checklists.mjs'
 import { budgetRows, expenseParticipants, tripFinances } from '../../src/collab/pilot-budget.mjs'
 import { savedPlaceRows, validLocation, parseMapLink } from '../../src/collab/pilot-places.mjs'
+import { pollWaiting } from '../../src/collab/poll-deadline.mjs'
 export function boardView(doc, identity) {
   const map = (key) => doc.getMap(key)
   const member = (id, fallback) => {
@@ -9,7 +10,14 @@ export function boardView(doc, identity) {
   }
   const cards = [...map('widgets').values()].map((w) => {
     const base = { id: w.id, type: w.type, z: w.z ?? 1, x: w.x, y: w.y, w: w.w, h: w.h }
-    if (w.type === 'vote')
+    if (w.type === 'vote') {
+      // Prefer the active iMessage roster and keep historical members for vote attribution.
+      const waitingIds = pollWaiting(
+        w.id,
+        map('pilotRoster').size ? map('pilotRoster').keys() : map('members').keys(),
+        map('members').keys(),
+        map('votes').keys(),
+      )
       return {
         ...base,
         title: w.question,
@@ -19,6 +27,9 @@ export function boardView(doc, identity) {
           ).size
           return count + ' of ' + Math.max(count, w.eligible || 0) + ' voted · ' + (w.closes || 'no deadline')
         })(),
+        due: w.due,
+        waiting: waitingIds?.map((id) => (id === identity ? 'you' : member(id))),
+        reminderNames: waitingIds?.filter((id) => id !== identity).map((id) => member(id)),
         nativePoll: w.nativePoll && {
           state: w.nativePoll.state,
           unsupported: w.nativePoll.reason === 'poll_unsupported',
@@ -36,6 +47,7 @@ export function boardView(doc, identity) {
           }
         }),
       }
+    }
     if (w.type === 'checklist')
       return {
         ...base,
