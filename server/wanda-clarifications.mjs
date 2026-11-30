@@ -1,3 +1,4 @@
+import { previewWidgetRemoval, resolveWidgetRemoval, widgetRemovalAnswer } from './wanda-widget-removal.mjs'
 import { createCommandFeature } from './pilot-command-feature.mjs'
 import {
   clarificationQuestion,
@@ -53,7 +54,9 @@ export function createWandaClarifications(options) {
     enabled: true,
     mapName: deliveryMap,
     commandName: receiptName,
-    apply(doc, context, { prompt, reply, rename, itinerary, planReview }) {
+    apply(doc, context, { prompt, reply, rename, itinerary, planReview, removal, removalReview }) {
+      if (removalReview) return resolveWidgetRemoval(doc, context, removalReview)
+      if (removal) ({ prompt, reply } = previewWidgetRemoval(doc, removal))
       if (planReview) {
         const result = applyImport(doc, context, planReview)
         if (!result.revised) return result
@@ -347,11 +350,13 @@ export function createWandaClarifications(options) {
       jobs = doc.getMap(deliveryMap)
     const now = clock()
     const address = wandaCommandText(context.text)?.trim()
-    const importAction = (address || hasLiteralWandaAddress(context.text)) &&
+    const addressed = address || hasLiteralWandaAddress(context.text)
+    const importAction = addressed &&
       /^(confirm|cancel) (?:the )?itinerary[.!]?$/i.exec(wandaConversationText(context.text))?.[1]?.toLowerCase()
     const explicit = modelEnabled
       ? /^answer\b/i.test(address ?? '')
       : /^\s*@wanda\s+answer\b/i.test(context.text)
+    const removalAnswer = widgetRemovalAnswer(wandaConversationText(context.text))
     let selected
     if (context.replyTo) {
       selected = [...pending].find(([id]) => matchesReply(jobs.get(id), context.replyTo))
@@ -359,6 +364,13 @@ export function createWandaClarifications(options) {
         return { ignore: true }
       if (!selected && explicit) return { ignore: true }
       if (!selected && importAction) return clarify(undefined, 'Reply to Wanda’s itinerary preview to confirm or cancel it.')
+    } else if (removalAnswer && addressed) {
+      const code = removalAnswer[2]?.toUpperCase()
+      if (!code) return clarify(undefined, 'Reply directly to the removal preview, or include its confirmation code.')
+      selected = [...pending].find(([id, entry]) =>
+        entry.prompt.type === 'widgetRemoval' && entry.prompt.code === code &&
+        entry.senderId === context.senderId && entry.expiresAt > now && jobs.get(id)?.state === 'sent')
+      if (!selected) return clarify(undefined, 'I couldn’t find an open removal preview for you with that code.')
     } else if (importAction) {
       const plans = [...pending].filter(([, entry]) =>
         entry.prompt.type === 'planImport' && entry.senderId === context.senderId && entry.expiresAt > now)
@@ -390,8 +402,23 @@ export function createWandaClarifications(options) {
       if (active.length === 1) selected = active[0]
     }
 
+    if (!selected && removalAnswer && addressed)
+      return clarify(undefined, 'I couldn’t find an open removal preview for you. Ask me to remove the cards again.')
     if (selected) {
       const [id, entry] = selected
+      if (entry.prompt.type === 'widgetRemoval') {
+        const answer = wandaConversationText(context.text)
+        if (/^(?:cancel|no|never mind|stop)[.!]?$/i.test(answer) || removalAnswer?.[1].toLowerCase() === 'cancel')
+          return { ...clarify(undefined, 'Okay, I left the cards where they were.'), consumed: id }
+        const confirmed = context.replyTo
+          ? /^(?:yes|yep|confirm|go ahead|remove (?:it|them))[.!]?$/i.test(answer) ||
+            (removalAnswer?.[1].toLowerCase() === 'confirm' && (!removalAnswer[2] || removalAnswer[2].toUpperCase() === entry.prompt.code))
+          : removalAnswer?.[1].toLowerCase() === 'confirm' && removalAnswer[2]?.toUpperCase() === entry.prompt.code
+        return confirmed
+          ? { feature: 'clarify', parsed: { removalReview: entry.prompt }, consumed: id }
+          : clarify(undefined, 'Reply “yes” to remove those cards or “cancel” to keep them.')
+      }
+      if (removalAnswer && addressed) return clarify(undefined, 'Reply to the widget removal preview to confirm or cancel it.')
       if (entry.prompt.type === 'planImport') {
         const confirmation = wandaConversationText(context.text).replace(/^answer\s+/i, '')
         if (importAction === 'cancel' || (!importAction && /^(?:cancel|never mind|stop)[.!]?$/i.test(confirmation)))

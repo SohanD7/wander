@@ -43,6 +43,10 @@ export function wandaHelpReply(topic, config, doc) {
         '@Wanda start a trip Weekend plans',
         'Get the board link',
         '@Wanda board',
+        ...(config.boardCommand ? [
+          'Remove cards from Trip Space. I’ll ask you to confirm first.',
+          '@Wanda remove all the widgets',
+        ] : []),
         ...(config.claudeEnabled ? ['Ask for day-by-day ideas', '@Wanda what can we do in Monterey for two days?'] : []),
         ...(config.claudeEnabled && config.boardCommand ? ['Paste and preview a trip plan', '@Wanda import itinerary'] : []),
       ],

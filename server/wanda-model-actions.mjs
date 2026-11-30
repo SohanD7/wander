@@ -150,7 +150,7 @@ export function decisionRoute({ decision, context, doc, config, language, pendin
   const { kind, reason, title, newTitle, items = [], split } = decision
   const text = (pending?.answer ?? wandaConversationText(context.text)).trim()
   if (kind === 'app_help') {
-    const guidance = canvasHelpReply(decision.topic, text)
+    const guidance = canvasHelpReply(decision.topic)
     return guidance ? reply(guidance) : null
   }
   const original = modelText([pending?.prompt.original, text].filter(Boolean).join('\n'))

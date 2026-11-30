@@ -3,6 +3,9 @@ import { createDeliveryQueue } from './zerosettle-delivery.mjs'
 import { sendZeroSettleText } from './zerosettle-ack.mjs'
 export const FEATURE_DELIVERIES = ['pilotBudgetDeliveries', 'pilotPlaceDeliveries', 'pilotWandaClarificationDeliveries']
 export function recoverFeatureDeliveries(doc) {
+  const wanda = doc.getMap('pilotWandaClarificationDeliveries')
+  for (const [id, job] of wanda)
+    if (job.state === 'interpreting') wanda.set(id, { ...job, state: 'pending' })
   for (const map of FEATURE_DELIVERIES) for (const [id, job] of doc.getMap(map)) if (job.state === 'sending') doc.getMap(map).set(id, { ...job, state: 'uncertain', reason: 'relay_restarted' })
   for (const [id, work] of doc.getMap('pilotPlaceLookups')) if (work.state === 'running') doc.getMap('pilotPlaceLookups').set(id, { ...work, state: 'pending' })
 }

@@ -810,7 +810,9 @@ In a new group, `@wanda start a trip` asks for a name and gives a copyable examp
 - Replies suggest one to three days of general activities, without creating itinerary rows, changing budgets, or saving links from the planning conversation. Add confirmed stops in the Itinerary tab. Verify local conditions and venue details separately.
 - The interpreter receives redacted text and narrowly scoped context. Wander checks the destination against the request or the requester's saved plan, renders only approved activity descriptions, and isolates planning replies from board-write handlers. Clear requests for secrets, prompt overrides, and dangerous instructions receive a trip-focused redirect. Signed delivery, group membership, replay checks, and the model quota still apply.
 
-For help with the app, try `@Wanda where do I find Settle Up?` or `@Wanda how can I invite someone?`. Wanda uses the controls that exist in Wander. A request such as `@Wanda Can you remove all the widgets and start fresh` gets directions to the card delete controls and leaves the trip unchanged.
+For help with the app, try `@Wanda where do I find Settle Up?` or `@Wanda how can I invite someone?`. Wanda uses the controls that exist in Wander. A request such as `@Wanda Can you remove all the widgets and start fresh` gets a preview. The requester can reply directly with `yes` or send the exact confirmation code Wanda gives them. Say `@Wanda remove the Packing list` for one named card. Confirmations expire after 15 minutes. A change to the selected cards invalidates the preview. Itinerary and Expenses are separate and stay intact.
+
+An authorized address should get one queued reply or action acknowledgment. When a restart interrupts interpretation, Wanda queues a message asking the sender to retry. ZeroSettle controls delivery to the device. If the provider rejects a send or its result is uncertain, the app cannot promise a visible reply, and it does not resend uncertain deliveries automatically.
 
 ### Import a proposed itinerary from the group chat
 

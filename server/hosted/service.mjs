@@ -8,7 +8,7 @@ import { WebSocketServer } from 'ws'
 import { startServer } from '../relay.mjs'
 import { verifyZeroSettleSignature, zeroSettleConfig } from '../zerosettle.mjs'
 import { providerMessageId, normalizeHandle, zeroSettleSenderId } from '../zerosettle-protocol.mjs'
-import { hasLiteralWandaAddress, wandaCommandText } from '../wanda-command.mjs'
+import { expectsWandaReply, hasLiteralWandaAddress, wandaCommandText } from '../wanda-command.mjs'
 import { interpretWanda } from '../wanda-language.mjs'
 import { claudeConfig } from '../wanda-claude.mjs'
 import { sendZeroSettleText } from '../zerosettle-ack.mjs'
@@ -370,7 +370,7 @@ export async function startHosted(opts = {}) {
       return json({ ok: true, duplicate: true })
     }
     if (!t && !title) {
-      if (!explicit && !missingName) return json({ ignored: 'Start a trip first' })
+      if (!expectsWandaReply(textMessage ? m.text : null) && !missingName) return json({ ignored: 'Start a trip first' })
       const nextStep = '@Wanda start a trip California coast'
       const text = missingName
         ? 'What should we call the trip? Try ' + nextStep

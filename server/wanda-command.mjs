@@ -17,6 +17,10 @@ export function hasLiteralWandaAddress(text) {
   return typeof text === 'string' && literalMention.test(addressableText(addressText(text)))
 }
 
+export function expectsWandaReply(text) {
+  return typeof text === 'string' && (hasLiteralWandaAddress(text) || /^\s*wanda[ \t]*[,:]/i.test(addressText(text)))
+}
+
 export function wandaConversationText(text) {
   return (wandaCommandText(text) ?? addressText(text)).replace(literalMention, ' ').trim()
 }

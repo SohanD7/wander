@@ -15,6 +15,7 @@ import { destinationVote, normalizeOption } from './vote-command.mjs'
 import { linkMessage } from './link-message.mjs'
 import { ensureChecklist, placementWidgets } from '../src/collab/checklists.mjs'
 import { recoverFeatureDeliveries } from './pilot-command-feature.mjs'
+import { wandaConversationText } from './wanda-command.mjs'
 import { createPilotBudgets, migratePlanningCards } from './zerosettle-budget.mjs'
 import { createPilotPlaces } from './zerosettle-places.mjs'
 import { createPilotLists, recoverListDeliveries } from './zerosettle-lists.mjs'
@@ -218,7 +219,7 @@ export function startServer(opts = {}) {
   }
 
   // Shared by the local ingress and all signed provider adapters. One vote/receipt implementation.
-  function executePilotMessage(body, { allowBoard = false, allowLinks = false, correlation, acknowledgment, deferredComment, deferredCommentId } = {}) {
+  function executePilotMessage(body, { allowBoard = false, allowLinks = false, correlation, acknowledgment, deferredComment, deferredCommentId, addressed = false } = {}) {
     const result = (status, body) => ({ status, body })
     const { messageId, tripId, senderId, text, senderHandle } = body ?? {}
     const validId = (value) => typeof value === 'string' && /^[a-zA-Z0-9_~.-]{1,120}$/.test(value)
@@ -228,7 +229,7 @@ export function startServer(opts = {}) {
     }
     const board = allowBoard && text.trim().toLowerCase() === 'board'
     const links = allowLinks ? linkMessage(text) : { urls: [], comment: '', voteText: null }
-    const optionText = destinationVote(allowLinks ? links.voteText : text)
+    const optionText = destinationVote(allowLinks ? links.voteText ?? (addressed ? wandaConversationText(links.comment) : null) : text)
     if (!board && !optionText && !links.urls.length && !correlation) return result(422, { error: 'supported command: vote for an existing destination or share a link' })
     const name = `wander-${tripId}`
     if (!rooms.has(name) && !fs.existsSync(fileFor(name))) return result(404, { error: 'trip not found' })
@@ -276,9 +277,10 @@ export function startServer(opts = {}) {
         const fragments = room.doc.getMap('pilotLinkFragments')
         const fragment = fragments.get(messageId)
         if (fragment) fragments.set(messageId, { ...fragment, cardIds: [...(receipt.cardIds ?? [])] })
-        if (links.urls.length && acknowledgment) {
+        if (acknowledgment && (links.urls.length || (addressed && option))) {
           room.doc.getMap('pilotAcknowledgments').set(messageId, {
             chatId: acknowledgment.chatId, state: acknowledgment.enabled ? 'pending' : 'disabled', createdAt: Date.now(),
+            ...(addressed && option ? { reply: links.urls.length ? 'Saved your vote for ' + option.text + ' and added the link to the board.' : 'Saved your vote for ' + option.text + '.' } : {}),
           })
         }
         receipts.set(messageId, receipt)
