@@ -359,6 +359,38 @@ try {
   await observer.getByLabel('Your name').fill('Bob')
   await observer.getByRole('button', { name: 'Enter the trip' }).click()
   await observer.getByText('Live', { exact: true }).waitFor()
+  await page.getByText('Live', { exact: true }).waitFor()
+  const dinnerPoll = (viewer) => viewer.locator('section[id^="widget-"]').filter({
+    has: viewer.locator('input[value="Dinner?"]'),
+  })
+  const dateField = dinnerPoll(page).getByLabel('reply-by date')
+  const nextWeek = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)
+  await dateField.fill(nextWeek)
+  await dinnerPoll(observer).getByText(/voted · reply by/).waitFor()
+  assert.equal(await dinnerPoll(observer).getByLabel('reply-by date').inputValue(), nextWeek)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (value) => {
+          if (window.rejectReviewClipboard) throw new Error('Clipboard access denied')
+          window.copiedReviewReminder = value
+        },
+      },
+    })
+  })
+  await dinnerPoll(page).getByRole('button', { name: 'copy reminder', exact: true }).click()
+  await dinnerPoll(page).getByRole('button', { name: 'copied ✓', exact: true }).waitFor()
+  const reminder = await page.evaluate(() => window.copiedReviewReminder)
+  assert.match(reminder, /^Bob: quick reminder to vote on "Dinner\?" by /)
+  assert.ok(reminder.endsWith(link(A)), 'A live hosted poll reminder must include its group invite')
+  await page.evaluate(() => { window.rejectReviewClipboard = true })
+  await dinnerPoll(page).getByRole('button', { name: 'copy reminder', exact: true }).click()
+  const manualCopy = dinnerPoll(page).getByRole('textbox', { name: 'Copy this reminder manually' })
+  await manualCopy.waitFor()
+  assert.equal(await manualCopy.inputValue(), reminder)
+  await dateField.fill('')
+  await dinnerPoll(observer).getByText(/voted · no deadline/).waitFor()
+  assert.equal(await dinnerPoll(observer).getByLabel('reply-by date').inputValue(), '')
   for (const p of [page, observer]) await p.getByRole('link', { name: 'itinerary' }).click()
   await page.getByRole('button', { name: 'add day 1' }).click()
   await observer.getByRole('button', { name: '+ add stop' }).click()

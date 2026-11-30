@@ -49,6 +49,7 @@ interface Card {
   voteSummary?: string
   due?: string
   waiting?: string[]
+  reminderNames?: string[]
   usesPhoton?: boolean
   options?: { id: string; text: string; voters: string[]; mine: boolean }[]
   items?: { id: string; text: string; done: boolean }[]
@@ -670,7 +671,8 @@ function Canvas() {
                       due={w.due}
                       question={w.title}
                       waiting={w.waiting ?? []}
-                      link={board.invite}
+                      reminderNames={w.reminderNames ?? []}
+                      link={invite || undefined}
                       onDue={(value) => void mutate({ action: 'due', card: w.id, value })}
                     />
                   )}

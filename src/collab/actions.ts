@@ -4,7 +4,7 @@ import type { Day, Expense, Stop, TripSnapshot, Widget, WidgetType } from './typ
 
 import { ensureChecklist, appendChecklistItems, editChecklistItem, removeChecklistItem, clearChecklist, placementWidgets } from './checklists.mjs'
 import { placeWidget, snap } from './placement.mjs'
-import { closesText, isSettablePollDate } from './poll-deadline.mjs'
+import { replyByText, isSettablePollDate } from './poll-deadline.mjs'
 export { GRID, snap } from './placement.mjs'
 
 const maxZ = (room: TripRoom) => Math.max(0, ...Array.from(room.widgets.values()).map((w) => w.z))
@@ -90,7 +90,7 @@ export function makeActions(room: TripRoom, me: Session) {
         const rest = { ...w }
         delete rest.due
         room.widgets.set(id, { ...rest, closes: 'no deadline' })
-      } else if (isSettablePollDate(due)) room.widgets.set(id, { ...w, due, closes: closesText(due) ?? w.closes })
+      } else if (isSettablePollDate(due)) room.widgets.set(id, { ...w, due, closes: replyByText(due) ?? w.closes })
     },
     removeWidget(id: string) {
       room.doc.transact(() => {

@@ -11,7 +11,7 @@ import {
 } from '../../src/collab/checklists.mjs'
 import { parseBudgetAmount } from '../../src/collab/pilot-budget.mjs'
 import { placeWidget, snap } from '../../src/collab/placement.mjs'
-import { closesText, isSettablePollDate } from '../../src/collab/poll-deadline.mjs'
+import { replyByText, isSettablePollDate } from '../../src/collab/poll-deadline.mjs'
 export function editCanvas(doc, identity, name, edit) {
   if (workspaceEdit(doc, edit, identity)) return
   const widgets = doc.getMap('widgets'),
@@ -95,8 +95,8 @@ export function editCanvas(doc, identity, name, edit) {
       widgets.set(w.id, { ...rest, closes: 'no deadline' })
       return
     }
-    if (!isSettablePollDate(edit.value)) throw problem(400, 'Pick a reply-by date from today on.')
-    widgets.set(w.id, { ...w, due: edit.value, closes: closesText(edit.value) })
+    if (!isSettablePollDate(edit.value)) throw problem(400, 'Pick a reply-by date from today through two years out (UTC).')
+    widgets.set(w.id, { ...w, due: edit.value, closes: replyByText(edit.value) })
     return
   }
   if (w.type === 'vote' && edit.action === 'add-option') {

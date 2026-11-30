@@ -3,7 +3,7 @@
  *
  * A poll's optional `due` is a calendar date (YYYY-MM-DD). Polls without one behave exactly as before:
  * `closes` keeps its existing free text ("no deadline", "closes friday"). Setting a date also rewrites
- * `closes` (e.g. "closes fri, dec 4") so every existing place that shows `closes` stays correct.
+ * `closes` (e.g. "reply by fri, dec 4") so every existing place that shows `closes` stays correct.
  */
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 
@@ -14,11 +14,19 @@ export function isPollDate(value) {
   return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === value
 }
 
-/** A reply-by date someone may set now: a real date from yesterday (time zones) up to two years out. */
+/** Reply-by dates use one UTC calendar for all trip members. */
+export function pollDateBounds(now = Date.now()) {
+  const max = new Date(now)
+  const month = max.getUTCMonth()
+  max.setUTCFullYear(max.getUTCFullYear() + 2)
+  if (max.getUTCMonth() !== month) max.setUTCDate(0)
+  return { today: new Date(now).toISOString().slice(0, 10), max: max.toISOString().slice(0, 10) }
+}
+
 export function isSettablePollDate(value, now = Date.now()) {
   if (!isPollDate(value)) return false
-  const t = Date.parse(value + 'T00:00:00Z')
-  return t >= now - 2 * 864e5 && t <= now + 730 * 864e5
+  const { today, max } = pollDateBounds(now)
+  return today <= value && value <= max
 }
 
 const label = (due) =>
@@ -26,12 +34,12 @@ const label = (due) =>
     .toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
     .toLowerCase()
 
-/** "closes fri, dec 4" for a date, or null when there is none. */
-export function closesText(due) {
-  return isPollDate(due) ? 'closes ' + label(due) : null
+/** A formatted reply-by date, or null when there is none. */
+export function replyByText(due) {
+  return isPollDate(due) ? 'reply by ' + label(due) : null
 }
 
-/** True once the reply-by date has passed (compared by calendar day, in the viewer's own date). */
+/** True once the reply-by date has passed (compared by calendar day, in UTC). */
 export function isPastDue(due, today) {
   return isPollDate(due) && isPollDate(today) && due < today
 }

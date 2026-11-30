@@ -3,7 +3,7 @@ import { SavedPlacesBody } from './SavedPlacesBody'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { checklistItems } from '../../collab/checklists.mjs'
-import { isPastDue, pollWaiting, reminderText } from '../../collab/poll-deadline.mjs'
+import { isPastDue, pollDateBounds, pollWaiting, reminderText } from '../../collab/poll-deadline.mjs'
 import { amountText, tripFinances } from '../../collab/pilot-budget.mjs'
 import { useTrip, useYMap, useYArray } from '../../collab/TripProvider'
 import type { BudgetWidget, ChecklistWidget, MapWidget, NoteWidget, VoteWidget } from '../../collab/types'
@@ -30,6 +30,9 @@ export function VoteBody({ w }: { w: VoteWidget }) {
       .map((k) => k.split('|')[2]),
   ).size
   const max = Math.max(1, ...w.options.map((o) => count(o.id)))
+
+  const memberIds = Object.keys(members)
+  const waitingIds = pollWaiting(w.id, memberIds, memberIds, Object.keys(votes)) ?? []
 
   return (
     <div className="space-y-3">
@@ -104,19 +107,13 @@ export function VoteBody({ w }: { w: VoteWidget }) {
       <PollDeadline
         due={w.due}
         question={w.question}
-        waiting={(pollWaiting(w.id, Object.keys(members), Object.keys(members), Object.keys(votes)) ?? []).map(
-          (id) => (id === session?.id ? 'you' : (members[id]?.name ?? 'Trip member')),
-        )}
+        waiting={waitingIds.map((id) => (id === session?.id ? 'you' : (members[id]?.name ?? 'Trip member')))}
+        reminderNames={waitingIds.filter((id) => id !== session?.id).map((id) => members[id]?.name ?? 'Trip member')}
         link={location.origin + location.pathname}
         onDue={(value) => actions.setPollDue(w.id, value)}
       />
     </div>
   )
-}
-
-const localDay = () => {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 /**
@@ -126,37 +123,43 @@ const localDay = () => {
 export function PollDeadline({
   due,
   waiting,
+  reminderNames,
   question,
   link,
   onDue,
 }: {
   due?: string
   waiting: string[]
+  reminderNames: string[]
   question: string
   link?: string
   onDue: (value: string) => void
 }) {
   const [copied, setCopied] = useState(false)
-  const today = localDay()
-  const late = isPastDue(due, today) && waiting.length > 0
-  const others = waiting.filter((n) => n !== 'you')
+  const [manualCopy, setManualCopy] = useState(false)
+  const { today, max } = pollDateBounds()
+  const late = isPastDue(due, today)
+  const reminder = reminderText({ question, due, names: reminderNames, link })
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(reminderText({ question, due, names: others, link }))
+      await navigator.clipboard.writeText(reminder)
+      setManualCopy(false)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
       setCopied(false)
+      setManualCopy(true)
     }
   }
   return (
     <div className="space-y-1.5 text-xs text-ink/55">
       <label className="flex items-center gap-2">
-        <span className={late ? 'font-semibold text-sunset' : undefined}>{late ? 'past due · reply by' : 'reply by'}</span>
+        <span className={late ? 'font-semibold text-sunset' : undefined}>{late ? 'reply-by date passed (UTC)' : 'reply by (UTC)'}</span>
         <input
           type="date"
           value={due ?? ''}
           min={today}
+          max={max}
           onChange={(e) => onDue(e.target.value)}
           aria-label="reply-by date"
           className="h-7 rounded-pill bg-white/70 px-2 text-xs text-ink"
@@ -165,7 +168,7 @@ export function PollDeadline({
       {waiting.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <span>waiting on {waiting.join(', ')}</span>
-          {others.length > 0 && (
+          {reminderNames.length > 0 && (
             <button
               type="button"
               onClick={() => void copy()}
@@ -175,6 +178,17 @@ export function PollDeadline({
             </button>
           )}
         </div>
+      )}
+      {manualCopy && reminderNames.length > 0 && (
+        <label className="block space-y-1">
+          <span>Copy this reminder manually</span>
+          <textarea
+            readOnly
+            value={reminder}
+            onFocus={(event) => event.currentTarget.select()}
+            className="w-full rounded-card bg-white/70 p-2 text-ink"
+          />
+        </label>
       )}
     </div>
   )

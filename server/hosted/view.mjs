@@ -10,7 +10,14 @@ export function boardView(doc, identity) {
   }
   const cards = [...map('widgets').values()].map((w) => {
     const base = { id: w.id, type: w.type, z: w.z ?? 1, x: w.x, y: w.y, w: w.w, h: w.h }
-    if (w.type === 'vote')
+    if (w.type === 'vote') {
+      // Prefer the active iMessage roster and keep historical members for vote attribution.
+      const waitingIds = pollWaiting(
+        w.id,
+        map('pilotRoster').size ? map('pilotRoster').keys() : map('members').keys(),
+        map('members').keys(),
+        map('votes').keys(),
+      )
       return {
         ...base,
         title: w.question,
@@ -21,14 +28,8 @@ export function boardView(doc, identity) {
           return count + ' of ' + Math.max(count, w.eligible || 0) + ' voted · ' + (w.closes || 'no deadline')
         })(),
         due: w.due,
-        // Trip members who haven't voted yet, by display name (the canvas lists them and builds a reminder).
-        // The active iMessage roster when there is one, so people who left the group aren't listed.
-        waiting: pollWaiting(
-          w.id,
-          map('pilotRoster').size ? map('pilotRoster').keys() : map('members').keys(),
-          map('members').keys(),
-          map('votes').keys(),
-        )?.map((id) => (id === identity ? 'you' : member(id))),
+        waiting: waitingIds?.map((id) => (id === identity ? 'you' : member(id))),
+        reminderNames: waitingIds?.filter((id) => id !== identity).map((id) => member(id)),
         nativePoll: w.nativePoll && {
           state: w.nativePoll.state,
           unsupported: w.nativePoll.reason === 'poll_unsupported',
@@ -46,6 +47,7 @@ export function boardView(doc, identity) {
           }
         }),
       }
+    }
     if (w.type === 'checklist')
       return {
         ...base,

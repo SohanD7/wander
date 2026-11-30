@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
-import { closesText, isPastDue, isPollDate, isSettablePollDate, pollWaiting, reminderText, waitingOn } from '../../src/collab/poll-deadline.mjs'
+import { replyByText, isPastDue, isPollDate, isSettablePollDate, pollWaiting, reminderText, waitingOn } from '../../src/collab/poll-deadline.mjs'
 import { editCanvas } from './edits.mjs'
 import { boardView } from './view.mjs'
 
@@ -14,12 +14,14 @@ describe('poll reply-by dates', () => {
   it('only lets people set dates from today up to two years out', () => {
     expect(isSettablePollDate('2026-11-24', NOW)).toBe(true)
     expect(isSettablePollDate('2026-12-04', NOW)).toBe(true)
-    expect(isSettablePollDate('2020-01-01', NOW)).toBe(false)
+    expect(isSettablePollDate('2026-11-23', NOW)).toBe(false)
+    expect(isSettablePollDate('2028-11-24', NOW)).toBe(true)
+    expect(isSettablePollDate('2028-11-25', NOW)).toBe(false)
     expect(isSettablePollDate('2099-01-01', NOW)).toBe(false)
   })
   it('formats closes text to match the existing lowercase style', () => {
-    expect(closesText('2026-12-04')).toBe('closes fri, dec 4')
-    expect(closesText(undefined)).toBe(null)
+    expect(replyByText('2026-12-04')).toBe('reply by fri, dec 4')
+    expect(replyByText(undefined)).toBe(null)
   })
   it('flags past-due polls by calendar day', () => {
     expect(isPastDue('2026-11-20', '2026-11-24')).toBe(true)
@@ -66,12 +68,12 @@ describe('hosted canvas: reply-by date edits and the waiting list', () => {
     expect(card.voteSummary).toBe('1 of 3 voted · closes friday')
     expect(card.due).toBeUndefined()
   })
-  it('sets a date, rewrites closes, and clears back to "no deadline"', () => {
+  it('shows a reply-by date and clears back to "no deadline"', () => {
     const doc = setup()
     due(doc, in7)
     const w = doc.getMap('widgets').get('p1')
     expect(w.due).toBe(in7)
-    expect(w.closes).toBe(closesText(in7))
+    expect(w.closes).toBe(replyByText(in7))
     due(doc, '')
     const cleared = doc.getMap('widgets').get('p1')
     expect('due' in cleared).toBe(false)
@@ -91,6 +93,13 @@ describe('hosted canvas: reply-by date edits and the waiting list', () => {
     expect(boardView(setup(), 'maya').cards.find((c) => c.id === 'p1').waiting).toEqual(['Sam', 'Member 0199'])
     expect(boardView(setup(), 'sam').cards.find((c) => c.id === 'p1').waiting).toEqual(['you', 'Member 0199'])
   })
+  it('excludes the viewer by identity when building the reminder', () => {
+    const doc = setup()
+    doc.getMap('members').set('sam', { id: 'sam', name: 'you', tone: 'sea', status: 'joined' })
+    expect(boardView(doc, 'maya').cards[0].reminderNames).toEqual(['you', 'Member 0199'])
+    expect(boardView(doc, 'sam').cards[0].reminderNames).toEqual(['Member 0199'])
+  })
+
   it('uses the active iMessage roster when the trip has one', () => {
     const doc = setup()
     for (const id of ['maya', 'sam']) doc.getMap('pilotRoster').set(id, { id, name: id })
