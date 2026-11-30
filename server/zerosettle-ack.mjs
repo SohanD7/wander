@@ -2,7 +2,7 @@ import { createDeliveryQueue } from './zerosettle-delivery.mjs'
 
 // Ordinary text sends have no documented provider idempotency key.
 export function createAcknowledgmentQueue({ config, claim, finish, pending, send, fetchImpl = fetch }) {
-  return createDeliveryQueue({ enabled: config.acknowledgments, claim, finish, pending, deliver: (item, signal) => send ? send(item.chatId, 'Saved to your trip board.') : sendZeroSettleText({ config, chatId: item.chatId, text: 'Saved to your trip board.', signal, fetchImpl }) })
+  return createDeliveryQueue({ enabled: config.acknowledgments, claim, finish, pending, deliver: (item, signal) => send ? send(item.chatId, item.reply ?? 'Saved to your trip board.') : sendZeroSettleText({ config, chatId: item.chatId, text: item.reply ?? 'Saved to your trip board.', signal, fetchImpl }) })
 }
 
 export async function sendZeroSettleText({ config, chatId, to, text, signal, fetchImpl = fetch }) {

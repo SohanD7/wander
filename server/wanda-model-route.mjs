@@ -1,6 +1,6 @@
 import { interpretClaude, modelText, requestIdentity } from './wanda-claude.mjs'
 import { capabilities, decisionRoute, modelFailure, modelWrites } from './wanda-model-actions.mjs'
-import { hasLiteralWandaAddress, wandaCommandText, wandaConversationText, WANDA_TRIP_ONLY } from './wanda-command.mjs'
+import { expectsWandaReply, hasLiteralWandaAddress, wandaCommandText, wandaConversationText, WANDA_TRIP_ONLY } from './wanda-command.mjs'
 import { blockedModelRequest, itineraryFollowUp, itineraryRequest } from './wanda-itinerary.mjs'
 import { CURRENCY_PRECISION, tripFinances } from '../src/collab/pilot-budget.mjs'
 import { compileImport, importLimit, itineraryImportText, previewImport } from './wanda-plan-import.mjs'
@@ -53,6 +53,11 @@ export function createWandaModel({ config, language, persistNow, service }) {
     const { doc } = room
     const reference = language.reference(context)
     const explicit = hasLiteralWandaAddress(context.text)
+    const replyExpected = expectsWandaReply(context.text) || !!pending
+    const recoveryJobs = doc.getMap('pilotWandaClarificationDeliveries')
+    const removeRecovery = () => {
+      if (recoveryJobs.get(context.messageId)?.state === 'interpreting') recoveryJobs.delete(context.messageId)
+    }
     const text = pending?.answer ?? wandaConversationText(context.text)
     const normalImport = config.boardCommand ? itineraryImportText(context.text) : null
     const importPrompt = pending?.prompt.draft === 'plan_import' ? pending.prompt : null
@@ -61,14 +66,14 @@ export function createWandaModel({ config, language, persistNow, service }) {
     const currencyAnswer = importPrompt?.source ? text.replace(/[.!?]$/, '').trim().toUpperCase() : undefined
     const itineraryContext = language.itineraryFor(context, reference, explicit && itineraryFollowUp(text))
     if (reference?.outcome?.itinerary && !itineraryContext) {
-      return explicit ? dispatch(null) : { status: 200, body: { ok: true, ignored: 'unavailable itinerary context' } }
+      return replyExpected ? dispatch(null) : { status: 200, body: { ok: true, ignored: 'unavailable itinerary context' } }
     }
     if (reference?.outcome?.asked && !pending) {
       if (
         !wandaCommandText(context.text) ||
         /^(?:answer\b|[A-Z]{3}[.!]?$|\d+[.!]?$)/i.test(wandaCommandText(context.text).trim())
       )
-        return explicit
+        return replyExpected
           ? dispatch(null)
           : { status: 200, body: { ok: true, ignored: 'closed clarification' } }
     }
@@ -77,7 +82,7 @@ export function createWandaModel({ config, language, persistNow, service }) {
     const replay = modelReplay(doc, context)
     if (replay) return replay
     if (blockedModelRequest(importing ? source : text)) {
-      return explicit || importPrompt
+      return replyExpected || importPrompt
         ? dispatch({ feature: 'clarify', parsed: { reply: WANDA_TRIP_ONLY } })
         : { status: 200, body: { ok: true, ignored: 'outside trip scope' } }
     }
@@ -98,7 +103,12 @@ export function createWandaModel({ config, language, persistNow, service }) {
     }
     const map = doc.getMap(claims)
     map.set(context.messageId, requestIdentity(context))
+    if (replyExpected) recoveryJobs.set(context.messageId, {
+      state: 'interpreting', chatId: context.chatId, createdAt: Date.now(),
+      reply: 'I was interrupted before I could finish. Please send that request again.',
+    })
     if (!persistNow(room)) {
+      removeRecovery()
       map.delete(context.messageId)
       return { status: 503, body: { error: 'could not persist; retry the same message' } }
     }
@@ -147,9 +157,13 @@ export function createWandaModel({ config, language, persistNow, service }) {
         if (stop.signal.aborted || !language.usable(room)) return
         if (!planning && result.decision && modelWrites(result.decision.kind)) await config.refreshMembership?.()
         if (stop.signal.aborted || !language.usable(room)) return
-        if (config.memberAllowed && !config.memberAllowed(context.senderHandle)) return
+        removeRecovery()
+        if (config.memberAllowed && !config.memberAllowed(context.senderHandle)) {
+          persistNow(room)
+          return
+        }
         if (pending && !language.active(pending.id, context)) {
-          if (explicit) dispatch({ feature: 'clarify', parsed: { reply: 'That question expired. Send your request again.' } })
+          if (replyExpected) dispatch({ feature: 'clarify', parsed: { reply: 'That question expired. Send your request again.' } })
           return
         }
         const route = importing
@@ -163,6 +177,9 @@ export function createWandaModel({ config, language, persistNow, service }) {
             ? { ...route, consumed: pending.id }
             : route,
         )
+        if (applied.status >= 400 && replyExpected && !doc.getMap('pilotMessageReceipts').has(context.messageId))
+          dispatch({ feature: 'clarify', parsed: { reply: 'I couldn’t finish that request. Try again or ask what I can help with.' } })
+        if (replyExpected) persistNow(room)
         logger({
           outcome: route?.feature ?? (applied.body?.reply ? 'clarify' : 'silent'),
           status: applied.status,
@@ -172,8 +189,9 @@ export function createWandaModel({ config, language, persistNow, service }) {
         })
       })
       .catch(() => {
-        if (explicit && !stop.signal.aborted && language.usable(room) && !doc.getMap('pilotMessageReceipts').has(context.messageId)) {
+        if (replyExpected && !stop.signal.aborted && language.usable(room) && !doc.getMap('pilotMessageReceipts').has(context.messageId)) {
           try {
+            removeRecovery()
             if (!config.memberAllowed || config.memberAllowed(context.senderHandle)) dispatch(null)
           } catch { /* An unavailable room cannot safely persist a reply. */ }
         }
