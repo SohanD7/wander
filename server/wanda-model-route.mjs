@@ -1,3 +1,4 @@
+import { OVERLOADED } from './wanda-voice.mjs'
 import { interpretClaude, modelText, requestIdentity } from './wanda-claude.mjs'
 import { capabilities, decisionRoute, modelFailure, modelWrites } from './wanda-model-actions.mjs'
 import { expectsWandaReply, hasLiteralWandaAddress, wandaCommandText, wandaConversationText, WANDA_TRIP_ONLY } from './wanda-command.mjs'
@@ -88,7 +89,7 @@ export function createWandaModel({ config, language, persistNow, service }) {
     }
     if (importing && !source.trim()) {
       return dispatch({ feature: 'clarify', parsed: {
-        reply: 'Paste the plan in a reply here, or include it after @Wanda import itinerary.',
+        reply: 'Paste the plan as a reply here, or right after @Wanda import itinerary, and I’ll preview it.',
         prompt: { type: 'model', draft: 'plan_import', reason: 'plan_source' },
       } })
     }
@@ -98,14 +99,14 @@ export function createWandaModel({ config, language, persistNow, service }) {
     if (importing ? source.length > importLimit : (pending?.answer ?? context.text).length > 1800) {
       return dispatch({
         feature: 'clarify',
-        parsed: { reply: importing ? 'This plan is too long for one preview. Send a few days at a time.' : 'Please send one short trip request at a time.' },
+        parsed: { reply: importing ? 'That’s a big plan! Send a few days at a time and I’ll preview each part.' : 'That’s a lot in one go! Send one trip request at a time and I’ll keep up.' },
       })
     }
     const map = doc.getMap(claims)
     map.set(context.messageId, requestIdentity(context))
     if (replyExpected) recoveryJobs.set(context.messageId, {
       state: 'interpreting', chatId: context.chatId, createdAt: Date.now(),
-      reply: 'I was interrupted before I could finish. Please send that request again.',
+      reply: 'I got interrupted partway through. Send that again and I’ll pick it right back up.',
     })
     if (!persistNow(room)) {
       removeRecovery()
@@ -178,7 +179,7 @@ export function createWandaModel({ config, language, persistNow, service }) {
             : route,
         )
         if (applied.status >= 400 && replyExpected && !doc.getMap('pilotMessageReceipts').has(context.messageId))
-          dispatch({ feature: 'clarify', parsed: { reply: 'I couldn’t finish that request. Try again or ask what I can help with.' } })
+          dispatch({ feature: 'clarify', parsed: { reply: OVERLOADED } })
         if (replyExpected) persistNow(room)
         logger({
           outcome: route?.feature ?? (applied.body?.reply ? 'clarify' : 'silent'),
@@ -206,11 +207,11 @@ export function createWandaModel({ config, language, persistNow, service }) {
 function importRoute(doc, decision, source, currencyAnswer, config) {
   const compiled = decision
     ? compileImport(decision, source, modelText(source, importLimit), currencyAnswer)
-    : { error: 'I couldn’t read the itinerary right now. Try @Wanda import itinerary again.' }
+    : { error: 'I’m having trouble reading that plan right now. Give me a minute, then send @Wanda import itinerary again.' }
   let parsed
   if (compiled.currencyNeeded) {
     parsed = {
-      reply: 'What currency should I use for the estimates without a code? Reply here with USD, EUR, or the correct code for your plan.',
+      reply: 'What currency are the estimates without a code in? Reply with USD, EUR, or whichever code fits.',
       prompt: { type: 'model', draft: 'plan_import', reason: 'currency', source },
     }
   } else if (compiled.plan && (
@@ -218,7 +219,7 @@ function importRoute(doc, decision, source, currencyAnswer, config) {
     (!config.places && compiled.plan.places.length) ||
     (!config.budgets && compiled.plan.estimates.length)
   )) {
-    parsed = { reply: 'Part of this plan uses a tool that’s turned off for this trip. Check @Wanda help, then resend the supported sections.' }
+    parsed = { reply: 'Part of this plan needs a tool that isn’t switched on for this trip. Send @Wanda help to see what’s on, then resend those sections.' }
   } else parsed = compiled.error ? { reply: compiled.error } : previewImport(doc, compiled.plan)
   return { feature: 'clarify', parsed }
 }

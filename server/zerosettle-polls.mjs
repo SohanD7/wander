@@ -140,8 +140,8 @@ export function createPilotPolls({ config, roomForTrip, persistNow, fetchImpl = 
           polls.set(job.commandId, { ...poll, ...outcome })
           if (outcome.state === 'failed') {
             const link = pollBoardUrl(config, job.widgetId)
-            const text = outcome.reason === 'poll_unsupported' ? 'This line cannot send native polls yet.' : 'Could not send the native poll.'
-            saveReply(r.doc, job.commandId, text + (link ? ` Vote on the board: ${link}` : ' Your poll is saved on the Wander board.'))
+            const text = outcome.reason === 'poll_unsupported' ? 'This chat can’t show native iMessage polls yet.' : 'The iMessage poll didn’t send.'
+            saveReply(r.doc, job.commandId, text + (link ? ` You can still vote on the board: ${link}` : ' Your poll is safe on the Wander board, so everyone can vote there.'))
           }
           drainVotes(r)
         }
@@ -157,12 +157,12 @@ export function createPilotPolls({ config, roomForTrip, persistNow, fetchImpl = 
     if (previous && (previous.senderId !== senderId || previous.text !== text)) return response(409, { error: 'messageId already used with different content' })
     // Resolve "reply by friday 6pm" once, at first receipt; a replay reuses the stored receipt.
     const deadline = !previous && parsed.valid && parsed.deadline
-      ? parseDeadlinePhrase(parsed.deadline, tripTimeZone(doc, config), Date.now()) ?? { error: 'I couldn’t read that deadline. Try something like “reply by friday 6pm”.' }
+      ? parseDeadlinePhrase(parsed.deadline, tripTimeZone(doc, config), Date.now()) ?? { error: 'I didn’t catch that deadline. Something like “reply by friday 6pm” works.' }
       : null
     if (!previous) doc.transact(() => {
       const receipt = { senderId, text, command: 'wanda-poll' }
       if (!parsed.valid) saveReply(doc, messageId, POLL_USAGE)
-      else if (deadline?.error) saveReply(doc, messageId, deadline.error + ' I didn’t create the poll yet, so send it again with the new deadline.')
+      else if (deadline?.error) saveReply(doc, messageId, deadline.error + ' I held off on the poll, so send it again with the new deadline and it’ll go right up.')
       else {
         const widgetId = 'w_poll_' + crypto.createHash('sha256').update(messageId).digest('hex').slice(0, 24)
         const options = parsed.options.map((text, i) => ({ id: `${widgetId}_o${i}`, text }))
@@ -173,7 +173,7 @@ export function createPilotPolls({ config, roomForTrip, persistNow, fetchImpl = 
         }
         widgets.set(widgetId, deadline ? deadlineFields(card, deadline.at, deadline.timeZone) : card)
         // Kept apart from `reply.<id>`, which is reserved for a native-send failure notice.
-        if (deadline) saveReply(doc, messageId, 'Poll’s up! Reply by ' + deadlineLabel(deadline) + '.', 'deadline')
+        if (deadline) saveReply(doc, messageId, 'Poll’s up 🗳️ Reply by ' + deadlineLabel(deadline) + '.', 'deadline')
         doc.getMap('pilotNativePolls').set(messageId, { commandId: messageId, widgetId, chatId: config.chatId, question: parsed.question, options, senderId, state: 'pending' })
         doc.getMap('pilotPollDeliveries').set(`native.${messageId}`, { commandId: messageId, widgetId, kind: 'poll', chatId: config.chatId,
           payload: { chat_id: config.chatId, poll: { question: parsed.question, options: parsed.options } }, state: 'pending', createdAt: Date.now() })

@@ -7,6 +7,7 @@ import { parseWandaPoll } from './zerosettle-polls.mjs'
 import { tripMoney } from './zerosettle-budget.mjs'
 import { CURRENCY_PRECISION } from '../src/collab/pilot-budget.mjs'
 import { modelText } from './wanda-claude.mjs'
+import { FEATURE_OFF, TRY_THIS } from './wanda-voice.mjs'
 import { expenseSubject } from './wanda-replies.mjs'
 import { buildItinerary, itineraryRequest } from './wanda-itinerary.mjs'
 
@@ -24,7 +25,7 @@ const currencies = new RegExp('\\b(' + Object.keys(CURRENCY_PRECISION).join('|')
 const singleLine = (s) =>
   typeof s === 'string' && !!s.trim() && !s.includes('|') && [...s].every((c) => c.charCodeAt(0) >= 32)
 const reply = (text, prompt) => ({ feature: 'clarify', parsed: { reply: text, prompt } })
-const tryCommand = (command) => reply('Try this for now:\n' + command)
+const tryCommand = (command) => reply(TRY_THIS + command)
 function clarify(reason, title, original, draft) {
   const subject = expenseSubject(title, original)
   const outingType = typeof title === 'string' && / (game|match|show|concert)$/i.exec(title)
@@ -37,18 +38,18 @@ function clarify(reason, title, original, draft) {
       : ['personal_budget', 'group_target'].includes(draft)
         ? 'What amount should I use for the budget?'
         : subject ? `How much did ${subject} cost?` : 'How much did it cost?',
-    currency: 'Which currency should I use? You can reply with a code like USD.',
+    currency: 'Which currency was that? A code like USD works.',
     kind: `Is ${price} your own budget, the group budget, or an expense?`,
     reference: 'Which expense or budget should I update?',
     split: subject ? `Who should share ${subject}?` : 'Who should share the cost?',
     trip_idea:
       outing
         ? `Are you thinking of adding ${outingType ? 'a ' + outing + ' ' + outingType[1] : outing} to the trip?`
-        : 'Is that something you’d like to add to the trip?',
-    multiple: 'Which change should I make first?',
+        : 'Sounds fun! Want to add that to the trip?',
+    multiple: 'I can do one change at a time. Which should I do first?',
     details: 'What details should I use for the trip?',
-    itinerary_destination: 'Where are you headed? Reply with the city or area, or say @Wanda answer followed by the place.',
-    itinerary_days: 'Which one to three days would you like to plan first?',
+    itinerary_destination: 'Where are you headed? Just reply with the city or area.',
+    itinerary_days: 'I plan up to three days at a time. Which days should we start with?',
   }[reason]
 }
 const noQuotes = (text) => text.replace(/^\s*>.*$/gm, '').replace(/“[^”]*”|"[^"]*"/g, '')
@@ -90,7 +91,7 @@ export function capabilities(config) {
 export function modelFailure(context, pending, config, planning) {
   const text = wandaConversationText(context.text)
   if (planning)
-    return reply('I couldn’t put together a plan just now. Try asking again with the destination and number of days.')
+    return reply('I’m having trouble putting that plan together. Tell me the city and how many days (up to 3) and I’ll try again.')
   // Failure help is intentionally narrower than the set of messages sent to the model.
   if (
     config.budgets &&
@@ -164,11 +165,11 @@ export function decisionRoute({ decision, context, doc, config, language, pendin
         : ask('itinerary_destination', 'itinerary')
     }
     if (kind === 'clarify' && planningQuestion) return ask(reason, 'itinerary')
-    if (kind === 'unsupported') return reply('I can suggest an itinerary here. To save it, add the stops in the Itinerary tab.')
+    if (kind === 'unsupported') return reply('I can sketch out an itinerary right here. Bookings are outside what I can do, but I can save links to the board.')
     if (kind === 'none') return null
     if (kind === 'clarify' && reason === 'multiple') return ask(reason)
-    if (modelWrites(kind)) return reply('Are you asking for itinerary ideas or a board update? Send the update as a separate request.')
-    return reply('I can suggest or adjust an itinerary here. What would you like to change?')
+    if (modelWrites(kind)) return reply('Happy to do both! Send the board update as its own message and I’ll handle it right after.')
+    return reply('I can tweak the plan however you like. What should change?')
   } else if (kind === 'itinerary' || (kind === 'clarify' && planningQuestion)) {
     return null
   }
@@ -182,13 +183,13 @@ export function decisionRoute({ decision, context, doc, config, language, pendin
           ? 'places'
           : null
   if (feature && !config[feature])
-    return reply('That’s turned off for this trip. Try @Wanda help to see what’s available.')
+    return reply(FEATURE_OFF)
   if (kind === 'none') return null
   if (kind === 'clarify') return ask(reason, decision.draft ?? pending?.prompt.draft)
   if (kind === 'unsupported') {
     return /\btickets?\b/i.test(text)
-      ? reply('I can save the ticket link to the board if you send it over.')
-      : reply('I can help you work through that in Wander. What are you trying to change or find?')
+      ? reply('I can’t buy tickets, but send me the link and I’ll save it to the board.')
+      : reply('I can help with that in Wander. What are you trying to change or find?')
   }
   if (
     modelWrites(kind) &&

@@ -61,7 +61,7 @@ export function interpretMoney(request) {
       )
     )
       return {
-        error: 'Who’s sharing this expense? Try “Wanda, I paid $60 for dinner. Split it with Alex and Maya.”',
+        error: 'Who’s sharing this one? Something like “Wanda, I paid $60 for dinner. Split it with Alex and Maya.” works.',
       }
     return {
       ...fields,

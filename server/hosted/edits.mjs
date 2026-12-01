@@ -42,7 +42,7 @@ export function editCanvas(doc, identity, name, edit) {
         fields = { place: '', h: 324 }
         break
       default:
-        throw problem(400, 'Unsupported widget.')
+        throw problem(400, 'That card type isn’t available here.')
     }
     widgets.set(id, {
       id,
@@ -54,7 +54,7 @@ export function editCanvas(doc, identity, name, edit) {
     })
     return
   }
-  if (!w) throw problem(404, 'Card unavailable.')
+  if (!w) throw problem(404, 'That card was just removed. The board will catch up in a second.')
   if (
     edit.action === 'resize' &&
     Number.isFinite(edit.width) &&
@@ -81,9 +81,9 @@ export function editCanvas(doc, identity, name, edit) {
       typeof edit.value !== 'string' ||
       edit.value.length > (key === 'text' ? 2000 : 200)
     )
-      throw problem(400, 'Invalid field.')
+      throw problem(400, 'That part of the card can’t be edited here.')
     if ((w[key] ?? '') !== edit.previous)
-      throw problem(409, 'This field changed. Please edit the latest value.')
+      throw problem(409, 'Someone just changed this. Edit the latest version and you’re set.')
     widgets.set(w.id, { ...w, [key]: edit.value })
     return
   }
@@ -98,14 +98,14 @@ export function editCanvas(doc, identity, name, edit) {
     return
   }
   if (w.type === 'vote' && edit.action === 'add-option') {
-    if (w.options.length >= 50) throw problem(400, 'Poll is full.')
+    if (w.options.length >= 50) throw problem(400, 'This poll has 50 options, which is the most it can hold.')
     widgets.set(w.id, { ...w, options: [...w.options, { id: randomUUID(), text: plain(edit.value, 200) }] })
     return
   }
   if (['vote', 'checklist'].includes(w.type) && ['rename-item', 'remove-item'].includes(edit.action)) {
     const items = w.type === 'vote' ? w.options : checklistItems(doc, w)
     const item = items.find((i) => i.id === edit.item)
-    if (!item || item.text !== edit.previous) throw problem(409, 'Item changed. Please try again.')
+    if (!item || item.text !== edit.previous) throw problem(409, 'Someone just changed that item. Have another go with the latest version.')
     const remove = edit.action === 'remove-item'
     const value = remove ? '' : plain(edit.value, 200)
     if (w.type === 'vote') {
@@ -128,7 +128,7 @@ export function editCanvas(doc, identity, name, edit) {
   }
   if (edit.action === 'note' && w.type === 'note') {
     if (edit.previous !== w.text)
-      throw problem(409, 'This note changed while you were editing. Reopen it to see the latest text.')
+      throw problem(409, 'Someone edited this note at the same time. Reopen it to see the latest text.')
     widgets.set(w.id, { ...w, text: plain(edit.value, 2000) })
     return
   }
@@ -140,7 +140,7 @@ export function editCanvas(doc, identity, name, edit) {
     }
     if (edit.action === 'budget' || edit.action === 'budget-target') {
       const value = parseBudgetAmount(plain(edit.currency, 3), plain(edit.value, 20))
-      if (value.error) throw problem(400, 'Enter a valid budget amount and currency.')
+      if (value.error) throw problem(400, 'Add an amount and a currency, like USD 600.')
       if (edit.action === 'budget-target') doc.getMap('meta').set('budgetTarget', value)
       else preferences.set(identity, { ...value, updatedAt: Date.now() })
       return
@@ -150,7 +150,7 @@ export function editCanvas(doc, identity, name, edit) {
     if (edit.action === 'label') {
       const current =
         doc.getMap('savedPlaceLabels').get(edit.item) ?? doc.getMap('savedPlaces').get(edit.item)?.label
-      if (edit.previous !== undefined && edit.previous !== current) throw problem(409, 'Place label changed.')
+      if (edit.previous !== undefined && edit.previous !== current) throw problem(409, 'Someone just renamed that place. Edit the latest name.')
       doc.getMap('savedPlaceLabels').set(edit.item, plain(edit.value, 200))
       return
     }
@@ -178,10 +178,10 @@ export function editCanvas(doc, identity, name, edit) {
     doc.getMap('checks').set(w.id + '|' + edit.item, edit.selected)
     return
   }
-  throw problem(400, 'Unsupported canvas edit.')
+  throw problem(400, 'That change isn’t something the canvas can do yet.')
 }
 function plain(value, max) {
   if (typeof value !== 'string' || !value.trim() || value.length > max)
-    throw problem(400, 'Enter a shorter, nonempty value.')
+    throw problem(400, 'Add some text, and keep it short.')
   return value.trim()
 }

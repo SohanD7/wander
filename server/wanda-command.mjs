@@ -25,5 +25,5 @@ export function wandaConversationText(text) {
   return (wandaCommandText(text) ?? addressText(text)).replace(literalMention, ' ').trim()
 }
 
-export const WANDA_HELP_NUDGE = 'I can help with your Wander trip. What are you trying to do? Try @Wanda help for examples.'
-export const WANDA_TRIP_ONLY = 'I can help with your trip. Want itinerary ideas, a poll, or help with the board?'
+// Tone rules and shared phrases live in wanda-voice.mjs.
+export { HELP_NUDGE as WANDA_HELP_NUDGE, TRIP_ONLY as WANDA_TRIP_ONLY } from './wanda-voice.mjs'

@@ -56,10 +56,10 @@ describe('deterministic checklist syntax', () => {
   })
   it.each([
     ['@Wanda list', 'list name'], ['@Wanda list Packing', 'item'], ['@Wanda list Packing |', 'item'],
-    ['@Wanda add Packing | A', '‘to’ after ‘add’'], ['@Wanda done Packing | A | B', 'exactly one'],
-    ['@Wanda list Q | Passport | passport', 'more than once'], ['@Wanda list ' + 'x'.repeat(81) + '|A', '80'],
+    ['@Wanda add Packing | A', '‘to’ after ‘add’'], ['@Wanda done Packing | A | B', 'one item at a time'],
+    ['@Wanda list Q | Passport | passport', 'twice'], ['@Wanda list ' + 'x'.repeat(81) + '|A', '80'],
     ['@Wanda list Q|' + 'x'.repeat(201), '200'], ['@Wanda list Q|' + Array.from({ length: 21 }, (_, i) => i).join('|'), '20'],
-    ['@Wanda list Q|A\nB', 'single-line'], ['@Wanda list Q|' + 'x'.repeat(4001), '4,000'],
+    ['@Wanda list Q|A\nB', 'one line'], ['@Wanda list Q|' + 'x'.repeat(4001), '4,000'],
   ])('gives problem-specific validation for %s', (text, problem) => {
     expect(parseWandaList(text)).toMatchObject({ valid: false })
     expect(parseWandaList(text).reply).toContain(problem)
@@ -128,17 +128,17 @@ describe('signed checklist actions', () => {
       const w = lists(serverDoc())[0]
       const before = JSON.stringify([...serverDoc().getMap('widgets')])
       for (const [id, text, explanation] of [
-        [820, '@Wanda list PACKING | New', 'PACKING already exists. Choose a different list name.'], [821, '@Wanda add to Missing | A', 'I couldn’t find a list called Missing. Check the list name.'],
-        [822, '@Wanda done Packing | SPF 50', 'I couldn’t find ‘SPF 50’ in Packing. To add it:\n@Wanda add to Packing | SPF 50'],
+        [820, '@Wanda list PACKING | New', 'PACKING is already a list. Want to pick a different name?'], [821, '@Wanda add to Missing | A', 'I don’t see a list called Missing. What’s it called on the canvas?'],
+        [822, '@Wanda done Packing | SPF 50', '‘SPF 50’ isn’t on Packing yet. To add it:\n@Wanda add to Packing | SPF 50'],
       ]) { expect((await (await post(message(id, text))).json()).reply).toBe(explanation); expect(JSON.stringify([...serverDoc().getMap('widgets')])).toBe(before) }
       appendChecklistItems(serverDoc(), w, [{ id: 'duplicate-passport', text: 'PASSPORT' }])
       const itemsBefore = checklistItems(serverDoc(), w)
-      expect((await (await post(message(823, '@Wanda done Packing | Passport'))).json()).reply).toBe('I found more than one ‘Passport’ in Packing. Give them distinct names on the canvas.')
-      expect((await (await post(message(824, '@Wanda add to Packing | Passport | New'))).json()).reply).toBe('I found more than one ‘Passport’ in Packing. Give them distinct names on the canvas.')
+      expect((await (await post(message(823, '@Wanda done Packing | Passport'))).json()).reply).toBe('There’s more than one ‘Passport’ in Packing. Give them different names on the canvas and I’ll know which one you mean.')
+      expect((await (await post(message(824, '@Wanda add to Packing | Passport | New'))).json()).reply).toBe('There’s more than one ‘Passport’ in Packing. Give them different names on the canvas and I’ll know which one you mean.')
       expect(checklistItems(serverDoc(), w)).toEqual(itemsBefore)
       expect(serverDoc().getMap('checks').size).toBe(0)
       serverDoc().getMap('widgets').set('duplicate-list', { ...w, id: 'duplicate-list', title: ' packing ' })
-      expect((await (await post(message(825, '@Wanda undo Packing | Passport'))).json()).reply).toBe('I found more than one list called Packing. Give them distinct names on the canvas.')
+      expect((await (await post(message(825, '@Wanda undo Packing | Passport'))).json()).reply).toBe('There’s more than one list called Packing. Give them different names on the canvas and I’ll know which one you mean.')
     })
   })
   it('retains legacy persisted IDs/checks and assigns missing IDs once, across restart', async () => {

@@ -62,7 +62,7 @@ export function buildItinerary(decision, input, previous) {
     reply: [
       'Ideas for ' + destination,
       ...lines,
-      'Check hours, access, and local conditions before going. Reply here to adjust the plan.',
+      'Double-check hours and access before you go. Reply here if you want to tweak anything!',
     ].join('\n'),
   }
 }

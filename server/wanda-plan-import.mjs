@@ -68,7 +68,7 @@ function validTime(value) {
 }
 
 export function compileImport(decision, source, sanitized, currencyAnswer) {
-  const invalid = { error: 'I couldn’t match all of that to the plan. Paste a shorter section with clear days, stops, and costs.' }
+  const invalid = { error: 'Some of that didn’t line up with the plan. Paste a shorter section with clear days, stops and costs and I’ll try again.' }
   if (!decision || !bounded(decision.days, 7) || !bounded(decision.packing, 24) ||
       !bounded(decision.places, 12) || !bounded(decision.costs, 10)) return invalid
   const { days, packing, places, costs } = decision
@@ -136,7 +136,7 @@ export function compileImport(decision, source, sanitized, currencyAnswer) {
     else plan.places.push({ label: map.label, url: map.url, coordinates: map.coordinates })
   }
   if (!Object.values(plan).some((list) => list.length))
-    return { error: 'I didn’t find any trip details to import. Paste the plan with its stops, packing list, places, or costs.' }
+    return { error: 'I didn’t spot any trip details to import. Paste the plan with its stops, packing list, places or costs.' }
   return { plan }
 }
 
@@ -183,7 +183,7 @@ const scopeText = { group: 'group', per_person: 'per person', unspecified: 'scop
 export function previewImport(doc, plan, revised = false) {
   const changes = pendingChanges(doc, plan)
   if (doc.getMap('savedPlaces').size + changes.places.length > 100 || doc.getMap('plannedCosts').size + changes.estimates.length > 100)
-    return { reply: 'This trip is full. Remove a few saved places or estimates before importing.' }
+    return { reply: 'This trip is at its limit. Remove a few saved places or estimates and I’ll import the rest.' }
   const lines = [
     ...changes.days.map((day) => `Day ${day.number}${day.existing ? ' (existing day)' : day.title === 'Day ' + day.number ? '' : ' · ' + day.title}: ` +
       day.stops.map((stop) => [stop.time, stop.title].filter(Boolean).join(' ')).join('; ')),
@@ -192,14 +192,14 @@ export function previewImport(doc, plan, revised = false) {
     ...(changes.notes.length ? ['Link cards: ' + changes.notes.join(', ')] : []),
     ...changes.estimates.map((item) => `Estimate: ${item.label} · ${amountText(item)} (${scopeText[item.scope]})`),
   ]
-  if (!lines.length) return { reply: 'These details are already on the board.' }
+  if (!lines.length) return { reply: 'Good news: all of that is already on the board.' }
   const reply = [
-    revised ? 'The board changed. Review this updated preview.' : 'Here’s what I’ll add to the board:',
+    revised ? 'The board changed in the meantime, so here’s an updated preview.' : 'Here’s what I’ll add to the board:',
     ...lines,
     ...(changes.overlap ? [`${changes.overlap} overlapping entries will stay as they are.`] : []),
     'Reply “confirm” here or send @Wanda confirm itinerary. This won’t log any spending.',
   ].join('\n')
-  if (reply.length > 2800) return { reply: 'The preview is too long for one reply. Split the plan into shorter sections.' }
+  if (reply.length > 2800) return { reply: 'That preview won’t fit in one message. Send the plan in shorter sections and I’ll preview each.' }
   return { reply, prompt: { type: 'planImport', plan, version: digest(changes) } }
 }
 
@@ -219,7 +219,7 @@ export function applyImport(doc, context, draft) {
   const changes = pendingChanges(doc, plan)
   if (digest(changes) !== version) return { revised: previewImport(doc, plan, true) }
   if (doc.getMap('savedPlaces').size + changes.places.length > 100 || doc.getMap('plannedCosts').size + changes.estimates.length > 100)
-    return { changed: false, reply: 'This trip is full. Remove a few saved places or estimates before importing.' }
+    return { changed: false, reply: 'This trip is at its limit. Remove a few saved places or estimates and I’ll import the rest.' }
   const source = { provider: 'zerosettle', senderId: context.senderId, name: context.name }
   for (const day of changes.days) {
     const dayId = day.existing ?? addWorkspaceDay(doc, day.title, day.number)

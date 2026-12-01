@@ -1,10 +1,10 @@
 // These answers describe existing controls and never change trip data.
 export const canvasHelp = Object.freeze({
-  reset: 'Ask me to remove a card by title, or to remove all the cards. I’ll show what would be removed and ask you to confirm.',
-  cards: 'Open Trip Space and choose a card from the toolbar. Click a title or text field to edit it. Use the dotted handle to move the card or the × to remove it.',
-  itinerary: 'Open the Itinerary tab to view or edit the plan. Or tell me where you’re going and how many days you have, and we can plan here.',
-  expenses: 'Open Expenses to see what’s been spent. To change one of your expenses, open it there. Settle Up shows who owes what.',
-  invite: 'Say “Wanda, send the trip link” to get the invite. Friends in this group can open it and verify their own number.',
+  reset: 'Tell me which card to remove by its title, or say “remove all the cards”. I’ll show you what would go and check with you first.',
+  cards: 'Open Trip Space and pick a card from the toolbar. Click any title or text to edit it, drag the dotted handle to move it, or tap × to remove it.',
+  itinerary: 'The Itinerary tab has the plan. Or tell me where you’re going and for how many days, and we can sketch it out right here.',
+  expenses: 'Expenses shows what’s been spent, and you can open any of yours there to change it. Settle Up shows exactly who owes what.',
+  invite: 'Say “Wanda, send the trip link” and I’ll share the invite. Friends in this group can open it and verify their own number. Anyone else can join as a view-only guest.',
 })
 
 export function canvasHelpReply(context) {

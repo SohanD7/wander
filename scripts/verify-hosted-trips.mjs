@@ -654,7 +654,7 @@ try {
   const bobBudget = await (await post(A, 99, budgetHelp.shortcuts[0], bob)).json()
   assert.equal(bobBudget.changed, true)
   const bobClear = await (await post(A, 100, budgetHelp.shortcuts[2], bob)).json()
-  assert.equal(bobClear.reply, 'Cleared your personal budget.')
+  assert.equal(bobClear.reply, 'Done, your personal budget is cleared.')
   await otherBudget.getByText('Alex: USD 725.50', { exact: true }).waitFor()
 
   // With a USD target, both the documented ISO form and the native mention with a dollar amount resolve to USD.

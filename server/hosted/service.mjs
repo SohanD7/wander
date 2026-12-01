@@ -284,7 +284,7 @@ export async function startHosted(opts = {}) {
       chatId: t.chat,
       text:
         (engine(t).room.doc.getMap('meta').get('name') || t.title) +
-        ' · This group’s active trip: ' +
+        ' · Here’s your trip board: ' +
         invite(t),
       signal: new AbortController().signal,
       fetchImpl: transport(t),
@@ -363,7 +363,7 @@ export async function startHosted(opts = {}) {
       throw problem(403, 'Participant unavailable')
     }
     if (containsInvite) {
-      return json(queueGroupNudge(chat, line, id, 'I left the invite link out of the board. What would you like help with?'))
+      return json(queueGroupNudge(chat, line, id, 'I kept the invite link off the board so it stays private. What can I help with?'))
     }
     const cmd = textMessage ? wandaCommandText(m.text)?.trim() : ''
     const missingName = /^start a trip[.!?]*$/i.test(cmd),
@@ -384,8 +384,8 @@ export async function startHosted(opts = {}) {
       if (!expectsWandaReply(textMessage ? m.text : null) && !missingName) return json({ ignored: 'Start a trip first' })
       const nextStep = '@Wanda start a trip California coast'
       const text = missingName
-        ? 'What should we call the trip? Try ' + nextStep
-        : 'This group can start a trip with a name. Try ' + nextStep
+        ? 'Love it! What should we call the trip? Try ' + nextStep
+        : 'Let’s get a trip going! Give it a name, like ' + nextStep
       return json(queueGroupNudge(chat, line, id, text))
     }
     transaction(() => {
@@ -454,7 +454,7 @@ export async function startHosted(opts = {}) {
         const title = typeof body?.title === 'string' ? body.title.trim() : ''
         const name = typeof body?.name === 'string' ? body.name.trim() : ''
         if ([title, name].some((value) => !value || value.length > 60 || /[\x00-\x1f]/.test(value)))
-          throw problem(400, 'Enter a trip name and your name (1–60 characters each).')
+          throw problem(400, 'Add a trip name and your name (up to 60 characters each).')
         const id = randomUUID(),
           picker = randomUUID()
         const session = transaction(() => {
@@ -498,14 +498,14 @@ export async function startHosted(opts = {}) {
           ['invite', 'challenge', 'verify', 'guest'].includes(action) &&
           req.headers['x-wander-invite'] !== claim.invitation(t.id)
         )
-          throw problem(403, 'Open the group invitation.')
+          throw problem(403, 'Open the invite link from your group chat to continue.')
         const guest = !claim.session(sess, t.id) && claim.guestSession(guestCookie, t.id)
         if (
           !['invite', 'challenge', 'verify', 'guest', 'logout'].includes(action) &&
           !claim.session(sess, t.id) &&
           !guest
         )
-          throw problem(401, 'Verify your number to open this trip.')
+          throw problem(401, 'Verify your number to open this trip, or join as a guest from the invite link.')
         if (action !== 'logout') await refresh(t)
         const me = claim.session(sess, t.id)
         let browser = cookie(req, 'wander_browser')
@@ -530,9 +530,9 @@ export async function startHosted(opts = {}) {
           })
         }
         if (action === 'challenge' || action === 'verify') {
-          if (!browser) throw problem(400, 'Open the invitation again.')
+          if (!browser) throw problem(400, 'Open the invite link again to continue.')
           if (action === 'challenge') return json(await claim.challenge(t, browser, body.picker))
-          if (!/^\d{6}$/.test(body.code)) throw problem(400, 'Enter six digits.')
+          if (!/^\d{6}$/.test(body.code)) throw problem(400, 'Enter the 6-digit code from your private message.')
           const session = claim.verify(t, browser, body.challenge, body.code)
           // Claiming a number upgrades a guest: the view-only session ends here.
           const cookies = [cookieValue(sessionName(t), session, 2592000)]
@@ -545,9 +545,9 @@ export async function startHosted(opts = {}) {
           return json({ name: claim.session(session, t.id).name })
         }
         if (action === 'guest') {
-          if (!browser) throw problem(400, 'Open the invitation again.')
+          if (!browser) throw problem(400, 'Open the invite link again to continue.')
           if (body.understood !== true)
-            throw problem(400, 'Please confirm that guests can view the trip but can’t change it.')
+            throw problem(400, 'Tick the box to confirm guests can view the trip but can’t change it.')
           if (me) return json({ ok: true, member: true })
           const session = claim.startGuest(t, browser)
           res.setHeader('set-cookie', cookieValue(guestName(t), session, GUEST_TTL / 1000))
@@ -570,7 +570,7 @@ export async function startHosted(opts = {}) {
           // Every write route is refused for guests, whatever the action.
           throw problem(403, GUEST_READ_ONLY)
         }
-        if (!me) throw problem(401, 'Verify your number to open this trip.')
+        if (!me) throw problem(401, 'Verify your number to open this trip, or join as a guest from the invite link.')
         if (action === 'logout') {
           claim.logout(sess)
           res.setHeader('set-cookie', cookieValue(sessionName(t), '', 0))
@@ -580,12 +580,12 @@ export async function startHosted(opts = {}) {
         if (action === 'name') {
           const name = typeof body.name === 'string' ? body.name.trim() : ''
           if (!name || name.length > 60 || Array.from(name).some((c) => c.charCodeAt(0) < 32))
-            throw problem(400, 'Enter a name of 1–60 characters.')
+            throw problem(400, 'Pick a name up to 60 characters long.')
           query('UPDATE wander_member SET name=$1 WHERE picker=$2', [name, me.picker])
           syncNames(t, engine(t))
           return json({ ok: true })
         }
-        if (!me.name) throw problem(403, 'Enter your name first.')
+        if (!me.name) throw problem(403, 'Add your name first so your crew knows who’s who.')
         const e = engine(t),
           doc = e.room.doc,
           identity = zeroSettleSenderId(me.handle)
@@ -603,7 +603,7 @@ export async function startHosted(opts = {}) {
           ])
           if (activity.length > 20) activity.delete(0, activity.length - 20)
         }, 'verified-browser')
-        if (!e.flush()) throw problem(503, 'Could not save edit')
+        if (!e.flush()) throw problem(503, 'That change didn’t save. Give it another try in a moment.')
         return json({ ok: true })
       }
       const canvas = new RegExp('^/t/(' + uuid + ')/?$').exec(pathname)
@@ -614,7 +614,7 @@ export async function startHosted(opts = {}) {
           (!claim.session(cookie(req, sessionName(t)), t.id)?.name &&
             !claim.guestSession(cookie(req, guestName(t)), t.id))
         )
-          throw problem(401, 'Open your group invitation to verify this device.')
+          throw problem(401, 'Open the invite link from your group chat to get in.')
       }
       const asset = /^\/assets\/[\w.-]+$/.test(pathname)
       if (

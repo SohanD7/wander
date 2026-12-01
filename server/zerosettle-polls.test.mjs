@@ -80,7 +80,7 @@ describe('Wanda poll deadlines', () => {
       expect(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).format(new Date(w.dueAt))).toBe('Fri, 18')
       expect(w.closes).toMatch(/^reply by fri, .*, 6:00 pm est$/)
       const reply = serverDoc().getMap('pilotPollDeliveries').get('deadline.zerosettle.message.received.801')
-      expect(reply.payload.text).toMatch(/^Poll’s up! Reply by Fri, .*, 6:00 PM EST\.$/)
+      expect(reply.payload.text).toMatch(/^Poll’s up 🗳️ Reply by Fri, .*, 6:00 PM EST\.$/)
     })
   })
   it('falls back to the configured zone and refuses an unreadable deadline without creating a poll', async () => {
@@ -88,7 +88,7 @@ describe('Wanda poll deadlines', () => {
       const payload = command(802); payload.message.text = '@Wanda poll Dinner? | Tacos | Ramen | reply by friday 25pm'
       expect((await post(payload)).status).toBe(200)
       expect(polls(serverDoc()).some((p) => p.question === 'Dinner?')).toBe(false)
-      expect(serverDoc().getMap('pilotPollDeliveries').get('reply.zerosettle.message.received.802').payload.text).toMatch(/couldn’t read that time/)
+      expect(serverDoc().getMap('pilotPollDeliveries').get('reply.zerosettle.message.received.802').payload.text).toMatch(/didn’t catch that time/)
       const ok = command(803); ok.message.text = '@Wanda poll Lunch? | Pho | Pizza | reply by tomorrow noon'
       await post(ok)
       expect(polls(serverDoc()).find((p) => p.question === 'Lunch?').dueTz).toBe('Asia/Tokyo')
@@ -283,7 +283,7 @@ describe('signed native poll integration', () => {
   it('never repeats a failed or uncertain usage/fallback reply and avoids loopback board links', async () => {
     await fixture(async ({ post, requests, serverDoc, restart }) => {
       await post(command()); await until(() => state(serverDoc(), 'reply.zerosettle.message.received.800') === 'uncertain')
-      expect(requests[1].payload.text).toContain('saved on the Wander board')
+      expect(requests[1].payload.text).toContain('safe on the Wander board')
       expect(requests[1].payload.text).not.toContain('127.0.0.1')
       await restart(); await post(command())
       expect(requests).toHaveLength(2)

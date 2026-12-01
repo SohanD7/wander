@@ -36,7 +36,7 @@ export function parseWandaBudget(text) {
         command,
       )?.groups
     if (!parts || !parts.label.trim() || parts.label.trim().length > 200)
-      return { error: `Include a positive amount and what it was for. Try ${expenseExample}` }
+      return { error: `Tell me the amount and what it was for, like ${expenseExample}` }
     return { action: 'expense', ...parts, label: parts.label.trim() }
   }
   if (!/^budget\b/i.test(command)) return null
@@ -48,10 +48,10 @@ export function parseWandaBudget(text) {
     const value = match && parseBudgetAmount(match[1], match[2])
     return value && !value.error
       ? { action: 'set-target', ...value }
-      : { error: `Include a currency and a valid whole-trip amount. Try ${targetExample}` }
+      : { error: `Add a currency and the whole-trip amount, like ${targetExample}` }
   }
   const match = /^([a-z]{3})\s+(\S+)\s+per\s+person$/i.exec(rest)
-  if (!match) return { error: `Please include currency, amount and “per person”. Try ${example}.` }
+  if (!match) return { error: `Add the currency, amount and “per person”, like ${example}.` }
   const amount = parseBudgetAmount(match[1], match[2])
   return amount.error ? amount : { action: 'set', ...amount }
 }
@@ -95,7 +95,7 @@ export function createPilotBudgets(options) {
           changed: false,
           reply: spending.length
             ? `The board shows ${chatList(spending.map(chatMoney))} in expenses so far.`
-            : 'There’s nothing in Expenses yet.',
+            : 'Nothing in Expenses yet. A clean slate!',
         }
       }
       if (parsed.action === 'hypothetical') {
@@ -118,9 +118,9 @@ export function createPilotBudgets(options) {
       if (parsed.action === 'correct') {
         const expense = doc.getMap('expenses').get(parsed.expenseId)
         if (expense?.paidBy !== context.senderId)
-          return { changed: false, reply: 'Only the payer can correct that expense.' }
+          return { changed: false, reply: 'Only the person who paid can correct that expense.' }
         if (!validBudget(parsed) || !parsed.minor)
-          return { changed: false, reply: 'What is the exact expense amount?' }
+          return { changed: false, reply: 'What was the exact amount?' }
         const expenseId = saveExpense(
           doc,
           { ...expense, currency: parsed.currency, minor: parsed.minor, splitAmong: undefined },
@@ -146,7 +146,7 @@ export function createPilotBudgets(options) {
         return {
           reply: target
             ? `The group budget is ${amountText(target)}.`
-            : `There’s no group budget yet. Try ${targetExample}.`,
+            : `There’s no group budget yet. Set one with ${targetExample}.`,
           changed: false,
         }
       }
@@ -158,7 +158,7 @@ export function createPilotBudgets(options) {
         if (parsed.split !== undefined && !parsed.splitAmong?.length)
           return { reply: 'Who should share this expense?', changed: false }
         const roster = doc.getMap('pilotRoster')
-        if (!roster.has(context.senderId)) return fail('Your trip membership could not be verified.')
+        if (!roster.has(context.senderId)) return fail('I can’t see you on this trip’s roster yet. Ask someone to check you’re in the group chat, then try again.')
         const expenseId = saveExpense(doc, {
           ...money,
           title: parsed.label,
@@ -187,7 +187,7 @@ export function createPilotBudgets(options) {
       if (parsed.action === 'set' && parsed.conversational) {
         const value = tripMoney(doc, parsed)
         if (value.error)
-          return { reply: `Use a valid amount with a currency. Try ${example}.`, changed: false }
+          return { reply: `Add an amount with a currency, like ${example}.`, changed: false }
         parsed = { ...parsed, ...value }
       }
       const preferences = doc.getMap('budgetPreferences')
@@ -201,7 +201,7 @@ export function createPilotBudgets(options) {
       if (parsed.action === 'clear') {
         preferences.delete(context.senderId)
         return {
-          reply: previous ? 'Cleared your personal budget.' : 'You don’t have a personal budget set yet.',
+          reply: previous ? 'Done, your personal budget is cleared.' : 'You don’t have a personal budget set yet. Tell me a number whenever you’re ready.',
           changed: !!previous,
           widgetId,
         }

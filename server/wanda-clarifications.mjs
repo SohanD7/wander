@@ -76,7 +76,7 @@ export function createWandaClarifications(options) {
           now = clock()
         for (const [id, entry] of pending) if (entry.expiresAt <= now) pending.delete(id)
         if (pending.size >= MAX_PENDING)
-          return { changed: false, reply: 'There are too many open questions. Try again in a few minutes.' }
+          return { changed: false, reply: 'I’ve got a lot of open questions going right now. Give me a few minutes, then ask again.' }
         pending.set(context.messageId, { prompt, senderId: context.senderId, expiresAt: now + TTL })
       }
       return {
@@ -106,8 +106,8 @@ export function createWandaClarifications(options) {
       return clarify(
         featureName,
         widgetId
-          ? `That ${featureName} changed. Send the request again with its current name.`
-          : `I couldn’t find a ${featureName} called “${clip(title)}”. Check its name on the canvas.`,
+          ? `That ${featureName} just changed. Send it again with the current name and I’ll take care of it.`
+          : `I don’t see a ${featureName} called “${clip(title)}”. What’s it called on the canvas?`,
       )
     if (!widgetId && matches.length > 1) {
       const choices = matches.map((entry) => {
@@ -128,7 +128,7 @@ export function createWandaClarifications(options) {
         choices.length > 5 ||
         new Set(choices.map((choice) => listKey(choice.label))).size !== choices.length
       )
-        return clarify(featureName, `Several ${featureName}s match. Give them distinct names on the canvas.`)
+        return clarify(featureName, `A few ${featureName}s match that. Give them different names on the canvas and I’ll know which one you mean.`)
       return clarify(featureName, undefined, {
         type: 'select-target',
         question: `Which ${featureName} should I rename?`,
@@ -141,7 +141,7 @@ export function createWandaClarifications(options) {
     if (candidates.some((entry) => entry.id !== widget.id && listKey(getTitle(entry)) === listKey(newTitle)))
       return clarify(
         featureName,
-        `A ${featureName} called “${newTitle}” already exists. Choose another name.`,
+        `There’s already a ${featureName} called “${newTitle}”. Want to pick another name?`,
       )
     return {
       feature: 'clarify',
@@ -169,7 +169,7 @@ export function createWandaClarifications(options) {
       ({ item }) => (!itemId || item.id === itemId) && listKey(item.text) === key,
     )
     if (itemId && !exact.length)
-      return clarify('list', 'That item changed. Send the request again with its current name.')
+      return clarify('list', 'That item just changed. Send it again with the current name and I’ll take care of it.')
     const prefix = exact.length
       ? []
       : candidates.filter(({ item }) => listKey(item.text).startsWith(key + ' '))
@@ -190,7 +190,7 @@ export function createWandaClarifications(options) {
       return execute(exact[0])
     if (!matches.length) return null
     if (matches.length > 5)
-      return clarify('list', 'Several items match. Include the full item and list names.')
+      return clarify('list', 'A few items match that. Include the full item and list names and I’ll find the right one.')
     const choices = matches.map(({ widget, item, index }) => ({
       label: `${clip(item.text)} · ${clip(widget.title || 'Untitled list')} · item ${index + 1}`,
       intent: {
@@ -203,7 +203,7 @@ export function createWandaClarifications(options) {
       },
     }))
     if (new Set(choices.map((choice) => listKey(choice.label))).size !== choices.length)
-      return clarify('list', 'I can’t tell those items apart. Give their lists distinct names on the canvas.')
+      return clarify('list', 'Those items look the same to me. Give their lists different names on the canvas and I’ll sort it out.')
     const first = matches[0]
     return clarify('list', undefined, {
       type: 'select-target',
@@ -223,7 +223,7 @@ export function createWandaClarifications(options) {
     const money = tripMoney(doc, parsed)
     if (money.error || !money.minor) return execute(parsed)
     if (parsed.split.length > 30)
-      return clarify('budget', 'Use up to 30 names for a split, or pick the members in Expenses.')
+      return clarify('budget', 'I can split between up to 30 people here. For more, pick them in Expenses.')
 
     const draft = { ...intent, parsed: { ...parsed, split: [...parsed.split], currency: money.currency } }
     const ask = (reply, index, choices) =>
@@ -236,14 +236,14 @@ export function createWandaClarifications(options) {
     for (const [index, requested] of parsed.split.entries()) {
       if (typeof requested !== 'string') {
         if (!roster.has(requested.id))
-          return ask('That person left the trip. Who should take their share?', index)
+          return ask('Looks like that person left the trip. Who should take their share?', index)
         ids.add(requested.id)
         continue
       }
       const key = personKey(requested)
       if (key === 'me' || key === 'myself') {
         if (!roster.has(context.senderId))
-          return execute({ error: 'Your trip membership could not be verified.' })
+          return execute({ error: 'I can’t see you on this trip’s roster yet. Ask someone to check you’re in the group chat, then try again.' })
         draft.parsed.split[index] = { id: context.senderId }
         ids.add(context.senderId)
         continue
@@ -267,8 +267,8 @@ export function createWandaClarifications(options) {
         return ask(`Which ${clip(requested)} did you mean? Reply with their name or number.\n${options}`, index, choices)
       }
       if (matches.length)
-        return ask(`Which ${clip(requested)} did you mean? Try their full name from the board.`, index)
-      return ask(`I couldn’t find ${clip(requested)} on the trip. Who should take that share?`, index)
+        return ask(`Which ${clip(requested)} do you mean? Their full name from the board will do it.`, index)
+      return ask(`I don’t see ${clip(requested)} on the trip. Who should take that share?`, index)
     }
     return execute({ ...parsed, ...money, splitAmong: [...ids] })
   }
@@ -292,19 +292,19 @@ export function createWandaClarifications(options) {
       const target = completion(doc, intent, matches.length || listId ? matches : lists)
       if (target) return target
       if (title === undefined)
-        return clarify('list', `I couldn’t find “${clip(items[0])}”. Try the item’s full name.`)
+        return clarify('list', `I don’t see “${clip(items[0])}”. What’s the item’s full name?`)
     }
     const ask = (prompt, reply) => ({ feature: 'clarify', needs: 'list', parsed: { prompt, reply } })
     if (listId && !matches.some((w) => w.id === listId))
-      return ask(null, 'That list changed. Please send the request again with its current name.')
+      return ask(null, 'That list just changed. Send it again with the current name and I’ll take care of it.')
     if (!matches.length) {
       if (items.join(', ').length > 220)
-        return ask(null, 'I couldn’t find that list. Send a shorter request to create it.')
+        return ask(null, 'I don’t see that list yet. Send a shorter request and I’ll create it.')
       return ask({ type: 'create-list', intent })
     }
     if (!listId && matches.length > 1) {
       if (matches.length > 5)
-        return ask(null, 'Several lists match. Can you give the lists distinct names on the board?')
+        return ask(null, 'A few lists match that. Could you give them different names on the board?')
       const choices = matches.map((w) => {
         const items = checklistItems(doc, w)
         const preview = items
@@ -317,7 +317,7 @@ export function createWandaClarifications(options) {
         }
       })
       if (new Set(choices.map((choice) => listKey(choice.label))).size !== choices.length) {
-        return ask(null, 'I can’t tell those lists apart. Can you give them distinct names on the board?')
+        return ask(null, 'Those lists look the same to me. Could you give them different names on the board?')
       }
       return ask({ type: 'choose-list', intent, choices })
     }
@@ -363,20 +363,20 @@ export function createWandaClarifications(options) {
       if (selected && (selected[1].senderId !== context.senderId || selected[1].expiresAt <= now))
         return { ignore: true }
       if (!selected && explicit) return { ignore: true }
-      if (!selected && importAction) return clarify(undefined, 'Reply to Wanda’s itinerary preview to confirm or cancel it.')
+      if (!selected && importAction) return clarify(undefined, 'Reply right to my itinerary preview to confirm or cancel it.')
     } else if (removalAnswer && addressed) {
       const code = removalAnswer[2]?.toUpperCase()
-      if (!code) return clarify(undefined, 'Reply directly to the removal preview, or include its confirmation code.')
+      if (!code) return clarify(undefined, 'Reply right to my removal preview, or include its confirmation code.')
       selected = [...pending].find(([id, entry]) =>
         entry.prompt.type === 'widgetRemoval' && entry.prompt.code === code &&
         entry.senderId === context.senderId && entry.expiresAt > now && jobs.get(id)?.state === 'sent')
-      if (!selected) return clarify(undefined, 'I couldn’t find an open removal preview for you with that code.')
+      if (!selected) return clarify(undefined, 'That code doesn’t match an open removal preview of yours. Ask me to remove the cards again and I’ll make a fresh one.')
     } else if (importAction) {
       const plans = [...pending].filter(([, entry]) =>
         entry.prompt.type === 'planImport' && entry.senderId === context.senderId && entry.expiresAt > now)
       if (plans.length !== 1) return clarify(undefined, plans.length
-        ? 'Reply directly to the itinerary preview you want to confirm or cancel.'
-        : 'There’s no open itinerary preview. Send @Wanda import itinerary to start.')
+        ? 'Reply right to the itinerary preview you want to confirm or cancel.'
+        : 'There’s no itinerary preview open right now. Send @Wanda import itinerary to start one.')
       selected = plans[0]
     } else if (explicit) {
       const active = [...pending].filter(
@@ -387,8 +387,8 @@ export function createWandaClarifications(options) {
           feature: 'clarify',
           parsed: {
             reply: active.length
-              ? 'Please reply directly to the question you want to answer.'
-              : 'I don’t have an open question for you. Send the request again.',
+              ? 'Reply right to the question you’re answering so I know which one it is.'
+              : 'I don’t have a question open for you right now. Send your request again and we’ll pick it up.',
           },
         }
       selected = active[0]
@@ -403,31 +403,31 @@ export function createWandaClarifications(options) {
     }
 
     if (!selected && removalAnswer && addressed)
-      return clarify(undefined, 'I couldn’t find an open removal preview for you. Ask me to remove the cards again.')
+      return clarify(undefined, 'That removal preview has closed. Ask me to remove the cards again and I’ll show a fresh one.')
     if (selected) {
       const [id, entry] = selected
       if (entry.prompt.type === 'widgetRemoval') {
         const answer = wandaConversationText(context.text)
         if (/^(?:cancel|no|never mind|stop)[.!]?$/i.test(answer) || removalAnswer?.[1].toLowerCase() === 'cancel')
-          return { ...clarify(undefined, 'Okay, I left the cards where they were.'), consumed: id }
+          return { ...clarify(undefined, 'No problem, the cards stay put.'), consumed: id }
         const confirmed = context.replyTo
           ? /^(?:yes|yep|confirm|go ahead|remove (?:it|them))[.!]?$/i.test(answer) ||
             (removalAnswer?.[1].toLowerCase() === 'confirm' && (!removalAnswer[2] || removalAnswer[2].toUpperCase() === entry.prompt.code))
           : removalAnswer?.[1].toLowerCase() === 'confirm' && removalAnswer[2]?.toUpperCase() === entry.prompt.code
         return confirmed
           ? { feature: 'clarify', parsed: { removalReview: entry.prompt }, consumed: id }
-          : clarify(undefined, 'Reply “yes” to remove those cards or “cancel” to keep them.')
+          : clarify(undefined, 'Reply “yes” to remove those cards, or “cancel” to keep them.')
       }
-      if (removalAnswer && addressed) return clarify(undefined, 'Reply to the widget removal preview to confirm or cancel it.')
+      if (removalAnswer && addressed) return clarify(undefined, 'Reply right to my removal preview to confirm or cancel it.')
       if (entry.prompt.type === 'planImport') {
         const confirmation = wandaConversationText(context.text).replace(/^answer\s+/i, '')
         if (importAction === 'cancel' || (!importAction && /^(?:cancel|never mind|stop)[.!]?$/i.test(confirmation)))
-          return { ...clarify(undefined, 'Okay, I left the itinerary as it was.'), consumed: id }
+          return { ...clarify(undefined, 'No problem, I left the itinerary as it was.'), consumed: id }
         if (importAction === 'confirm' || /^(?:yes|confirm|go ahead|apply it)[.!]?$/i.test(confirmation))
           return { feature: 'clarify', parsed: { planReview: entry.prompt }, consumed: id }
-        return clarify(undefined, 'Reply “confirm” to apply this plan, or “cancel” to leave the board as it is.')
+        return clarify(undefined, 'Reply “confirm” to add this plan, or “cancel” to leave the board as it is.')
       }
-      if (importAction) return clarify(undefined, 'Reply to Wanda’s itinerary preview to confirm or cancel it.')
+      if (importAction) return clarify(undefined, 'Reply right to my itinerary preview to confirm or cancel it.')
       if (entry.prompt.type === 'model') {
         if (!modelEnabled) return { ignore: true }
         const answer = wandaConversationText(context.text).trim().replace(/^answer\s+/i, '')

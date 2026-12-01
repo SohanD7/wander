@@ -4,7 +4,7 @@ import { expenseParticipants, parseBudgetAmount, validBudget } from '../../src/c
 
 function fieldText(value, limit, optional = false) {
   if (typeof value !== 'string' || value.length > limit || (!optional && !value.trim()))
-    throw problem(400, 'Invalid trip field.')
+    throw problem(400, 'That trip detail can’t be changed here.')
   return value.trim()
 }
 // Chat and canvas share the same split validation and active trip roster.
@@ -17,13 +17,13 @@ export function saveExpense(doc, details, existing) {
     !validBudget({ currency, minor }) ||
     minor <= 0
   )
-    throw problem(400, 'Invalid expense.')
+    throw problem(400, 'Add a title, an amount and a currency for the expense.')
   const selection = details.splitAmong
   if (
     selection !== undefined &&
     (!Array.isArray(selection) || !selection.length || !selection.every((id) => members.has(id)))
   )
-    throw problem(400, 'Choose at least one current trip member to share the expense.')
+    throw problem(400, 'Pick at least one current trip member to share the expense.')
   const splitAmong =
     selection === undefined
       ? expenseParticipants(existing ?? {}, [...members.keys()])
@@ -56,7 +56,7 @@ export function addWorkspaceStop(doc, dayId, stop) {
     !doc.getMap('days').has(dayId) ||
     !['pin', 'food', 'coffee', 'camera', 'mountain', 'car', 'home', 'ticket'].includes(stop.icon)
   )
-    throw problem(400, 'Choose a day and stop icon.')
+    throw problem(400, 'Pick a day and an icon for the stop.')
   const stops = doc.getMap('stops')
   const id = randomUUID()
   const order = 10 + Math.max(0, ...[...stops.values()].filter((x) => x.dayId === dayId).map((x) => x.order))
@@ -92,7 +92,7 @@ export function workspaceEdit(doc, edit, identity) {
     case 'move-stop': {
       const s = stops.get(edit.id)
       if (!s || !days.has(edit.day) || !Number.isSafeInteger(edit.index) || edit.index < 0)
-        throw problem(400, 'Invalid stop move.')
+        throw problem(400, 'That stop moved already. Try the drag again.')
       const list = [...stops.values()]
         .filter((x) => x.dayId === edit.day && x.id !== s.id)
         .sort((a, b) => a.order - b.order)
@@ -116,12 +116,12 @@ export function workspaceEdit(doc, edit, identity) {
     case 'edit-expense': {
       const existing = edit.action === 'edit-expense' ? expenses.get(edit.id) : null
       if (edit.action === 'edit-expense' && (!existing || existing.paidBy !== identity))
-        throw problem(403, 'Only the payer can edit this expense.')
+        throw problem(403, 'Only the person who paid can edit this expense.')
       const money =
         typeof edit.amount === 'number'
           ? parseBudgetAmount(edit.currency ?? 'USD', String(edit.amount))
           : parseBudgetAmount(edit.currency, edit.value)
-      if (money.error) throw problem(400, 'Enter a valid expense amount and currency.')
+      if (money.error) throw problem(400, 'Add an amount and a currency, like USD 85.43.')
       saveExpense(doc, { ...edit, ...money, paidBy: existing?.paidBy ?? edit.paidBy }, existing)
       break
     }
@@ -129,12 +129,12 @@ export function workspaceEdit(doc, edit, identity) {
       expenses.delete(edit.id)
       break
     case 'settle': {
-      if (typeof edit.key !== 'string') throw problem(400, 'Unknown transfer.')
+      if (typeof edit.key !== 'string') throw problem(400, 'That payment isn’t in Settle Up anymore. Refresh to see the latest.')
       const [prefix, transfer] = edit.key.includes(':') ? edit.key.split(':') : ['USD', edit.key]
       const ids = (transfer ?? '').split('>')
-      if (!validBudget({ currency: prefix, minor: 0 })) throw problem(400, 'Unknown transfer.')
+      if (!validBudget({ currency: prefix, minor: 0 })) throw problem(400, 'That payment isn’t in Settle Up anymore. Refresh to see the latest.')
       if (ids.length !== 2 || ids.some((id) => !members.has(id)) || typeof edit.selected !== 'boolean')
-        throw problem(400, 'Unknown transfer.')
+        throw problem(400, 'That payment isn’t in Settle Up anymore. Refresh to see the latest.')
       doc.getMap('paid').set(edit.key, edit.selected)
       break
     }

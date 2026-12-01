@@ -11,7 +11,7 @@ const PENDING_MS = 30 * 60000
 export function parseWandaPlace(text) {
   const command = wandaCommandText(text)
   if (!command || !/^(?:choose\b|places?\b|remove\s+place\b|confirm\s+place\b|locate\s+place\b)/i.test(command)) return null
-  if ([...text].length > 2500) return { error: 'That place command is too long. Please shorten it to 2,500 characters.' }
+  if ([...text].length > 2500) return { error: 'That’s a long one! Keep place requests under 2,500 characters.' }
   if (/^places\s*$/i.test(command)) return { action: 'list' }
   if (/^choose\b/i.test(command)) {
     const choice = /^choose\s+([1-3])\s*$/i.exec(command)
@@ -34,17 +34,17 @@ export function parseWandaPlace(text) {
       const parsed = parseMapLink(value)
       return parsed.error ? parsed : { action: 'url', ...parsed }
     }
-    if ([...value].length > 200 || /[\r\n]/.test(value)) return { error: 'Please use a single place name of at most 200 characters.' }
+    if ([...value].length > 200 || /[\r\n]/.test(value)) return { error: 'Send one place name (up to 200 characters) and I’ll look it up.' }
     return { action: 'name', value }
   }
-  if (/^confirm\b/i.test(command)) return { error: 'Reply to Wanda’s place choices with a number, or use @Wanda choose 1.' }
+  if (/^confirm\b/i.test(command)) return { error: 'Reply to my place choices with a number, or send @Wanda choose 1.' }
   if (/^locate\b/i.test(command)) return { error: 'Use a saved place ID from @Wanda places, then | latitude,longitude.' }
-  if (/^remove\b/i.test(command)) return { error: 'Please include a saved place name or ID from @Wanda places.' }
+  if (/^remove\b/i.test(command)) return { error: 'Which place? Use a saved name or ID from @Wanda places.' }
   if (/^places\b/i.test(command)) return { error: 'Use @Wanda places to list saved places.' }
-  return { error: 'Please include a place name. Try @Wanda place Pike Place Market, Seattle.' }
+  return { error: 'Which place should I look up? Try @Wanda place Pike Place Market, Seattle.' }
 }
 function choiceReply(pending) {
-  if (!pending.candidates?.length) return `I couldn’t find a location for “${pending.query}”. Add a city or address and try @Wanda place again.`
+  if (!pending.candidates?.length) return `I couldn’t pin down “${pending.query}”. Add a city or address and send @Wanda place again, and I’ll have another look.`
   return ['Which place did you mean?', ...pending.candidates.map((c, i) => `${i + 1}. ${placeChoice(c)}`), `Reply to this message with ${pending.candidates.map((_, i) => i + 1).join(', ')}.`, ...(pending.candidates.some((c) => c.provider === 'photon') ? ['© OpenStreetMap contributors · https://www.openstreetmap.org/copyright'] : [])].join('\n')
 }
 export function createPilotPlaces(options) {
@@ -81,7 +81,7 @@ export function createPilotPlaces(options) {
     if (parsed.error) return fail(parsed.error)
     if (parsed.action === 'await_link') {
       if (parsed.fragment && doc.getMap('pilotMapLinkFragments').size < 128) doc.getMap('pilotMapLinkFragments').set(context.messageId, parsed.fragment)
-      return fail('Please reply to this message with the map link.')
+      return fail('Reply to this message with the map link and I’ll save it.')
     }
     if (parsed.pairedFragment) {
       doc.getMap('pilotMapLinkFragments').delete(parsed.pairedFragment)
@@ -96,22 +96,22 @@ export function createPilotPlaces(options) {
       if (!pendingId && context.replyTo) pendingId = replyPending(doc, context.replyTo)
       if (!pendingId && !context.replyTo) {
         const active = [...pendingMap.values()].filter((p) => p.senderId === context.senderId && p.chatId === config.chatId && p.expiresAt > Date.now() && !['confirmed', 'expired'].includes(p.status))
-        if (active.length !== 1) return fail(active.length ? 'Please reply directly to the place choices with a number.' : 'No active place lookup. Send @Wanda place with the name.')
+        if (active.length !== 1) return fail(active.length ? 'Reply right to my place choices with a number.' : 'There’s no place lookup open right now. Send @Wanda place with the name to start one.')
         pendingId = active[0].id
       }
-      if (!pendingId) return fail('Please reply directly to Wanda’s place choices with a number.')
+      if (!pendingId) return fail('Reply right to my place choices with a number.')
       parsed = { action: 'confirm', pendingId, index: parsed.index }
     }
     const places = doc.getMap('savedPlaces'), labels = doc.getMap('savedPlaceLabels'), locations = doc.getMap('placeLocations')
     const widgetId = ensureSummaryCard(doc, 'map', 'saved-places', 'w_saved_places')
     if (parsed.action === 'list') {
       const rows = [...places].map(([id, p]) => `${displayName(doc, id, p)} · ${validLocation(locations.get(id)) ? 'confirmed location' : p.url ? 'map link, location unknown' : 'location unknown'}`)
-      const reply = rows.length ? 'Saved places:\n' + rows.join('\n') : 'No saved places yet. Try @Wanda place Pike Place Market, Seattle.'
+      const reply = rows.length ? 'Saved places:\n' + rows.join('\n') : 'No saved places yet! Try @Wanda place Pike Place Market, Seattle.'
       return { reply: reply.length > 3400 ? reply.slice(0, 3250) + '\n… See all places on the board.' : reply, changed: false, widgetId }
     }
     if (parsed.action === 'remove') {
       const matches = [...places].filter(([id, p]) => id.toLowerCase() === parsed.value.toLowerCase() || normalizePlaceName(displayName(doc, id, p)) === normalizePlaceName(parsed.value) || (!labels.has(id) && p.submittedName && normalizePlaceName(p.submittedName) === normalizePlaceName(parsed.value)))
-      if (!matches.length) return fail('I couldn’t find that saved place. Check @Wanda places for its name or ID.')
+      if (!matches.length) return fail('I don’t see that saved place. @Wanda places lists the names and IDs.')
       if (matches.length > 1) return fail('Several places match. Remove one by ID:\n' + matches.slice(0, 3).map(([id, p]) => `${displayName(doc, id, p)}: @Wanda remove place ${id}`).join('\n'))
       const [id, p] = matches[0], label = displayName(doc, id, p)
       places.delete(id); labels.delete(id); locations.delete(id)
@@ -119,20 +119,20 @@ export function createPilotPlaces(options) {
     }
     if (parsed.action === 'confirm') {
       const pending = doc.getMap('pendingPlaces').get(parsed.pendingId)
-      if (!pending) return fail('That place request is missing or expired. Send @Wanda place with the name again.')
-      if (pending.senderId !== context.senderId || pending.chatId !== config.chatId) return fail('Only the tester who requested this place can confirm it.')
-      if (pending.status === 'confirmed') return fail('That place was already confirmed. Check @Wanda places.')
-      if (pending.expiresAt <= Date.now() || pending.status === 'expired') return fail('That place request expired. Send @Wanda place with the name again.')
-      if (pending.status === 'lookup_pending') return fail('Still looking up that place. Please wait for the choices.')
-      if (!pending.candidates?.length) return fail('There’s no location to confirm yet. Try a fuller name with @Wanda place.')
+      if (!pending) return fail('That place request expired. Send @Wanda place with the name again and I’ll look it up.')
+      if (pending.senderId !== context.senderId || pending.chatId !== config.chatId) return fail('The person who asked for this place gets to pick the match.')
+      if (pending.status === 'confirmed') return fail('That place is already saved. @Wanda places shows it.')
+      if (pending.expiresAt <= Date.now() || pending.status === 'expired') return fail('That place request expired. Send @Wanda place with the name again and I’ll look it up.')
+      if (pending.status === 'lookup_pending') return fail('Still looking that place up. Choices are coming!')
+      if (!pending.candidates?.length) return fail('Nothing to confirm yet. Try a fuller name with @Wanda place.')
       const index = parsed.index ?? (pending.candidates.length === 1 ? 0 : -1), candidate = pending.candidates[index]
       if (!candidate) return fail(choiceReply(pending))
-      if (!validLocation(candidate)) return fail('That result has invalid coordinates. Please request the place again.')
+      if (!validLocation(candidate)) return fail('That match came back without a usable location. Send @Wanda place again and I’ll retry.')
       const dedupeKey = candidate.providerId ?? `point:${candidate.lat},${candidate.lon}`
       const duplicate = [...places].find(([, p]) => p.dedupeKey === dedupeKey && !pending.targetPlaceId)
       const id = pending.targetPlaceId ?? duplicate?.[0] ?? 'sp_' + hash(dedupeKey)
-      if (pending.targetPlaceId && !places.has(id)) return fail('That saved link was removed. Save it again before adding its location.')
-      if (!places.has(id) && places.size >= 100) return fail('The pilot has 100 saved places. Remove one before saving another.')
+      if (pending.targetPlaceId && !places.has(id)) return fail('That saved link was removed. Save it again and then I can add its location.')
+      if (!places.has(id) && places.size >= 100) return fail('This trip has 100 saved places, which is the max. Remove one and I’ll save this.')
       if (!places.has(id)) places.set(id, { id, label: placeName(candidate), resolvedLabel: candidate.label, ...(pending.url ? { url: pending.url } : {}), ...(candidate.provider === 'photon' ? { submittedName: pending.query } : {}), dedupeKey, createdAt: Date.now(), source: { senderId: context.senderId, name: context.name } })
       if (!duplicate) locations.set(id, { lat: candidate.lat, lon: candidate.lon, provider: candidate.provider, attribution: candidate.attribution, confirmedBy: context.senderId, confirmedAt: Date.now() })
       doc.getMap('pendingPlaces').set(pending.id, { ...pending, status: 'confirmed', placeId: id })
@@ -140,12 +140,12 @@ export function createPilotPlaces(options) {
     }
     if (parsed.action === 'url' && !parsed.coordinates) {
       const key = 'url:' + parsed.url, existing = [...places].find(([, p]) => p.dedupeKey === key), id = existing?.[0] ?? 'sp_' + hash(key)
-      if (!existing && places.size >= 100) return fail('The pilot has 100 saved places. Remove one before saving another.')
+      if (!existing && places.size >= 100) return fail('This trip has 100 saved places, which is the max. Remove one and I’ll save this.')
       if (!existing) places.set(id, { id, label: parsed.label, url: parsed.url, dedupeKey: key, createdAt: Date.now(), source: { senderId: context.senderId, name: context.name } })
-      if (existing && validLocation(locations.get(id))) return { reply: 'That map link already has a saved location.', changed: false, placeId: id, widgetId }
+      if (existing && validLocation(locations.get(id))) return { reply: 'That map link already has a location saved.', changed: false, placeId: id, widgetId }
       return { reply: `${existing ? 'That link is already on the map' : 'Saved the map link'}. Send the place name and city if you want to add a pin.`, changed: !existing, placeId: id, widgetId }
     }
-    if (parsed.action === 'locate' && !places.has(parsed.placeId)) return fail('I couldn’t find that saved place ID. Check @Wanda places.')
+    if (parsed.action === 'locate' && !places.has(parsed.placeId)) return fail('I don’t see a saved place with that ID. @Wanda places lists them.')
     const coordinates = parsed.coordinates
     const query = parsed.action === 'name' ? parsed.value : parsed.action === 'locate' ? `Location for ${parsed.placeId}: ${coordinates.lat},${coordinates.lon}` : parsed.url
     const label = parsed.action === 'locate' ? displayName(doc, parsed.placeId, places.get(parsed.placeId)) : parsed.label
@@ -156,7 +156,7 @@ export function createPilotPlaces(options) {
     if (result.existing && pending.status === 'awaiting_confirmation') return { reply: choiceReply(pending), changed: false, pendingId: pending.id, widgetId }
     if (!coordinates && (!result.existing || pending.status === 'lookup_pending')) {
       // One lookup and final reply per originating request; a repeated request gets a short status.
-      if (result.existing) return fail('That place is still being looked up. Please wait for the confirmation choices.')
+      if (result.existing) return fail('Still looking that place up. Choices are coming!')
       doc.getMap('pilotPlaceLookups').set(context.messageId, { state: 'pending', pendingId: pending.id, chatId: config.chatId })
       return { reply: `Looking up ${query}.`, deferReply: true, changed: true, pendingId: pending.id, widgetId }
     }
@@ -183,7 +183,7 @@ export function createPilotPlaces(options) {
           const expired = !current || current.expiresAt <= Date.now()
           const next = current && { ...current, candidates, status: expired ? 'expired' : candidates.length ? 'awaiting_confirmation' : 'unresolved', reason }
           if (next) r.doc.getMap('pendingPlaces').set(next.id, next)
-          const reply = expired ? 'That place request expired. Send @Wanda place with the name again.' : reason ? `${reason === 'geocoder_disabled' ? 'Place lookup is disabled' : reason === 'geocoder_daily_limit' ? 'The daily lookup limit is reached' : 'Place lookup is unavailable'}. Your request is pending. ${reason === 'geocoder_disabled' ? 'Ask the operator to enable lookups.' : reason === 'geocoder_daily_limit' ? 'Try after the daily limit resets.' : 'Try the place name again later.'}` : choiceReply(next)
+          const reply = expired ? 'That place request expired. Send @Wanda place with the name again and I’ll look it up.' : reason ? `${reason === 'geocoder_disabled' ? 'Place lookup is disabled' : reason === 'geocoder_daily_limit' ? 'The daily lookup limit is reached' : 'Place lookup is unavailable'}. Your request is pending. ${reason === 'geocoder_disabled' ? 'Ask the operator to enable lookups.' : reason === 'geocoder_daily_limit' ? 'Try after the daily limit resets.' : 'Try the place name again later.'}` : choiceReply(next)
           jobs.set(messageId, { ...work, state: 'done' })
           const receipts = r.doc.getMap('pilotMessageReceipts'), receipt = receipts.get(messageId)
           if (receipt) receipts.set(messageId, { ...receipt, outcome: { ...receipt.outcome, reply, deferReply: false } })

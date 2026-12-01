@@ -96,7 +96,7 @@ try {
   await page.getByText('— Alice', { exact: true }).waitFor()
   await page.waitForFunction(() => document.querySelector('[aria-label="vote for Porto"]')?.textContent.trim() === '1')
   await page.waitForTimeout(100)
-  assert.deepEqual(acknowledgments, [{ chatId: sampleConfig.chatId, text: 'Saved to your trip board.' }])
+  assert.deepEqual(acknowledgments, [{ chatId: sampleConfig.chatId, text: 'Saved it to the trip board!' }])
   assert.equal((await post(shared)).duplicate, true)
   await stop()
   await start()

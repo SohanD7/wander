@@ -6,6 +6,7 @@ import { parseWandaBudget } from './zerosettle-budget.mjs'
 import { parseWandaPlace } from './zerosettle-places.mjs'
 import { parseWandaList } from './zerosettle-lists.mjs'
 import { parseWandaPoll } from './zerosettle-polls.mjs'
+import { FEATURE_OFF } from './wanda-voice.mjs'
 import { isTimeZone } from '../src/collab/poll-deadline.mjs'
 export const DEFAULT_TIME_ZONE = 'America/Los_Angeles'
 import { destinationVote } from './vote-command.mjs'
@@ -178,7 +179,7 @@ export function createZeroSettleAdapter({ config = zeroSettleConfig(), executePi
       const feature = features[route.feature]
       const unavailable = route.needs ?? route.feature
       if (!feature || (route.needs && !features[route.needs])) {
-        if (expectReply) return dispatch(nudge('That’s turned off for this trip. Try @Wanda help to see what’s available.'), interpreted, expectReply)
+        if (expectReply) return dispatch(nudge(FEATURE_OFF), interpreted, expectReply)
         return { status: 200, body: { ok: true, ignored: { poll: 'native polls disabled', list: 'checklist commands disabled',
           budget: 'budget commands disabled', place: 'place commands disabled' }[unavailable] ?? 'commands disabled' } }
       }
@@ -220,7 +221,7 @@ export function createZeroSettleAdapter({ config = zeroSettleConfig(), executePi
     }
     if (!importing && addressedVote) {
       const voted = passive()
-      const response = voted.status === 422 ? dispatch(nudge('I couldn’t match that vote to a destination option. Check the poll on the board and use the option’s exact name.'), true) : voted
+      const response = voted.status === 422 ? dispatch(nudge('I don’t see that option in the destination poll. Use the option’s name exactly as it shows on the board.'), true) : voted
       if (voted.status === 200) queue.enqueue(context.messageId)
       return json(res, response.status, response.body)
     }

@@ -113,7 +113,7 @@ describe('Wanda’s deterministic interpreter', () => {
       /Trip & board[\s\S]+Polls & votes[\s\S]+Lists[\s\S]+Links & places[\s\S]+Budget & expenses/,
     )
     expect(wandaHelpReply('general', {})).not.toMatch(/Polls & votes|Lists|Budget & expenses/)
-    expect(wandaHelpReply('polls', {})).toBe('That feature is turned off in this chat.')
+    expect(wandaHelpReply('polls', {})).toBe('That one isn’t switched on in this chat yet.')
     expect(wandaHelpReply('places', { places: true })).not.toContain('Find a place by name')
     const examples = (topic) =>
       wandaHelpReply(topic, config)
@@ -195,7 +195,7 @@ describe('Wanda’s deterministic interpreter', () => {
 
   it('asks for only the missing detail and interprets the reply', () => {
     const vote = interpretWanda('@Wanda can we vote?').prompt
-    expect(clarificationQuestion(vote)).toMatch(/^What are the options\?/)
+    expect(clarificationQuestion(vote)).toMatch(/What are the options\?/)
     const list = interpretWanda('@Wanda could you make a day bag checklist?').prompt
     expect(clarificationQuestion(list)).toBe('What should I put on Day bag?')
     expect(interpretAnswer(list, 'Water and snacks')).toMatchObject({
@@ -281,7 +281,7 @@ describe('saved clarifications', () => {
       const other = { messageId: '3', senderId: 'alice', text: '@Wanda make a poll' }
       language.command(other, language.route(other).parsed)
       expect(language.route(answer).parsed.reply).toBe(
-        'Please reply directly to the question you want to answer.',
+        'Reply right to the question you’re answering so I know which one it is.',
       )
       expect(doc.getMap('checks').size).toBe(0)
     } finally {
@@ -329,7 +329,7 @@ describe('saved clarifications', () => {
         senderId: 'alice',
         text: 'Wanda rename poll Food plans to Dinner?',
       })
-      expect(conflict.parsed.reply).toContain('already exists')
+      expect(conflict.parsed.reply).toContain('There’s already a')
     } finally {
       doc.destroy()
     }
@@ -368,7 +368,7 @@ describe('saved clarifications', () => {
       expect(
         language.route({ ...response, replyTo: undefined, text: '@Wanda answer Hiking or Museum' }).parsed
           .reply,
-      ).toContain('don’t have an open question')
+      ).toContain('don’t have a question open')
     } finally {
       doc.destroy()
     }

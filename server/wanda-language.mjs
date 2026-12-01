@@ -167,14 +167,14 @@ export function wandaHelpReply(topic, config, doc) {
   ]
   if (topic === 'general') {
     return [
-      'Wanda can help with your trip.',
+      'Here’s what I can help with:',
       ...sections.filter(({ lines }) => lines.length).map(({ title, overview }) => title + '\n' + overview),
     ].join('\n\n')
   }
   const section = sections.find((entry) => entry.topic === topic)
   return section?.lines.length
     ? [section.title, ...section.lines].join('\n')
-    : 'That feature is turned off in this chat.'
+    : 'That one isn’t switched on in this chat yet.'
 }
 
 const clean = (text) =>
@@ -399,7 +399,7 @@ function splitAnswer(prompt, names) {
 export function clarificationQuestion(prompt) {
   switch (prompt.type) {
     case 'poll-choices':
-      return 'What are the options? Reply with two or more, like Hiking or Museum.'
+      return 'Ooh, a vote! What are the options? Reply with two or more, like Hiking or Museum.'
     case 'list-items':
       return `What should I ${prompt.action === 'list' ? 'put on' : 'add to'} ${prompt.title}?`
     case 'list-target':

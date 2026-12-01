@@ -280,7 +280,7 @@ export function startServer(opts = {}) {
         if (acknowledgment && (links.urls.length || (addressed && option))) {
           room.doc.getMap('pilotAcknowledgments').set(messageId, {
             chatId: acknowledgment.chatId, state: acknowledgment.enabled ? 'pending' : 'disabled', createdAt: Date.now(),
-            ...(addressed && option ? { reply: links.urls.length ? 'Saved your vote for ' + option.text + ' and added the link to the board.' : 'Saved your vote for ' + option.text + '.' } : {}),
+            ...(addressed && option ? { reply: links.urls.length ? 'Got your vote for ' + option.text + ' and added the link to the board.' : 'Got your vote for ' + option.text + '.' } : {}),
           })
         }
         receipts.set(messageId, receipt)

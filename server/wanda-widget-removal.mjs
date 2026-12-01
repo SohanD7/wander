@@ -30,9 +30,9 @@ export function previewWidgetRemoval(doc, request) {
   const cards = [...doc.getMap('widgets').values()]
   const matches = request.all ? cards : cards.filter((w) => (!request.type || w.type === request.type) &&
     (!request.name || listKey(title(w)) === listKey(request.name)))
-  if (!matches.length) return { reply: request.all ? 'Trip Space is already empty.' : 'I couldn’t find that card. What title does it show in Trip Space?' }
+  if (!matches.length) return { reply: request.all ? 'Trip Space is already clear. Nothing to remove!' : 'I don’t see that card. What title does it show in Trip Space?' }
   if (!request.all && matches.length > 1)
-    return { reply: 'More than one card matches. Include its exact title and type, or use the × on the card in Trip Space.' }
+    return { reply: 'A few cards match that. Include its exact title and type, or tap × on the card in Trip Space.' }
   const labels = matches.slice(0, 3).map((w) => '“' + [...title(w)].slice(0, 48).join('') + '”').join(', ')
   const summary = matches.length > 1 ? matches.length + ' cards (' + labels + (matches.length > 3 ? ', and others' : '') + ')' : labels
   const code = randomBytes(3).toString('hex').toUpperCase()
@@ -46,7 +46,7 @@ export function resolveWidgetRemoval(doc, context, prompt) {
   const widgets = doc.getMap('widgets')
   const cards = prompt.ids.map((id) => widgets.get(id))
   if (cards.some((w) => !w) || (prompt.all && widgets.size !== cards.length) || snapshot(doc, cards) !== prompt.digest)
-    return { changed: false, reply: 'The board changed since I asked. Tell me what to remove again so I can show you an updated preview.' }
+    return { changed: false, reply: 'The board changed since I asked. Tell me what to remove again and I’ll show a fresh preview.' }
   for (const card of cards) editCanvas(doc, context.senderId, context.name, { action: 'delete', card: card.id })
   return { changed: true, reply: 'Removed ' + prompt.summary + ' from Trip Space.' }
 }

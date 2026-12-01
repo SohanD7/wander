@@ -82,6 +82,10 @@ See [the Twilio pilot guide](docs/TWILIO_PILOT.md) for exact signed-sample comma
 
 `POST /webhooks/twilio/sms` supports a separate Programmable Messaging trial number, reuses the shared vote/receipt handler, and returns empty TwiML for successful votes and replays. It requires a configured pilot trip, destination phone, tester allowlist, and Twilio signature. See [SMS environment and deployment steps](docs/TWILIO_SMS_PILOT.md). No outbound SMS reply is sent. Conversations remains available independently.
 
+## Wanda's voice
+
+Wanda talks like a helpful friend in the group chat: warm, upbeat and short, with first names when we have them and at most one light emoji (on happy moments only). Failures say what Wanda can do next instead of only what went wrong. Security and money details stay exact: codes, amounts, currencies and who owes whom. The rules and the shared phrases (help nudge, "I'm a bit swamped", feature off, …) live in `server/wanda-voice.mjs`. `server/wanda-voice.test.mjs` fails if an old stock reply comes back or a reply uses more than one emoji.
+
 ## ZeroSettle iMessage group pilot
 
 `POST /webhooks/zerosettle` verifies the timestamped raw-body HMAC, restricts one group and its tester handles, and uses the shared Yjs vote/receipt handler. Server-only credential loading supports the existing private `.env.zeroSettle` key file. See [ZeroSettle setup, registration and verification](docs/ZEROSETTLE_PILOT.md). Tests: `npm test`; browser verification: `npm run build && node scripts/verify-zerosettle-pilot.mjs`. No outbound replies are generated.

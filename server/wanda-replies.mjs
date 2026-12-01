@@ -1,4 +1,5 @@
 import { amountText } from '../src/collab/pilot-budget.mjs'
+import { gotIt } from './wanda-voice.mjs'
 
 export function chatMoney(money) {
   const formatted = amountText(money)
@@ -13,7 +14,8 @@ export function chatList(labels) {
 
 export function expenseSaved(expense, roster, namedSplit) {
   const { paidBy, splitAmong, title } = expense
-  const added = `Added ${title} for ${chatMoney(expense)}`
+  // Friendly opener with the payer's first name when we have one; the money details stay exact.
+  const added = `${gotIt(roster.get(paidBy)?.name)} Added ${title} for ${chatMoney(expense)}`
   if (splitAmong.length === 1) {
     const id = splitAmong[0]
     return id === paidBy

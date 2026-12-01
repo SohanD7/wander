@@ -309,9 +309,9 @@ export function parseDeadlinePhrase(phrase, timeZone, now = Date.now()) {
     date = today
     text = clock
   }
-  if (!isPollDate(date)) return { error: 'I couldn’t find that date on the calendar.' }
+  if (!isPollDate(date)) return { error: 'That date isn’t on the calendar. Something like “dec 4 6pm” works.' }
   const clock = text ? parseClock(text.replace(/^at\s+/, '')) : defaultTime
-  if (!clock) return { error: 'I couldn’t read that time. Try something like “friday 6pm”.' }
+  if (!clock) return { error: 'I didn’t catch that time. Something like “friday 6pm” works.' }
   let at = zonedTimeToInstant(date, clock, zone)
   if (at <= now && date === today && !/^(today|tonight)/.test(String(phrase).toLowerCase().trim()))
     at = zonedTimeToInstant(addDays(date, /^\d/.test(String(phrase).trim()) ? 1 : 7), clock, zone)

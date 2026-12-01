@@ -40,7 +40,7 @@ export function claims({ query, key, transport, config, clock = Date.now }) {
       recent.filter((c) => c.browser === binding).length >= 8 ||
       recent.filter((c) => c.trip === trip.id).length >= 40
     )
-      throw problem(429, 'Please wait before requesting another code.')
+      throw problem(429, 'Hang tight! You can request another code in a minute.')
     const id = randomUUID(),
       code = String(randomInt(1000000)).padStart(6, '0')
     query('BEGIN')
@@ -74,13 +74,13 @@ export function claims({ query, key, transport, config, clock = Date.now }) {
       result.state,
       id,
     ])
-    if (!saved.length) throw problem(409, 'A newer code was requested.')
+    if (!saved.length) throw problem(409, 'A newer code is on its way. Use that one.')
     if (result.state !== 'sent')
       throw problem(
         502,
         result.state === 'failed'
-          ? 'The private message failed. Try again later.'
-          : 'Delivery is uncertain. Request a new code after a minute.',
+          ? 'That code didn’t go through. Wait a minute, then tap “Send a new code”.'
+          : 'I’m not sure that code arrived. If it doesn’t show up, request a new one in a minute.',
       )
     return { challenge: id }
   }
@@ -89,10 +89,10 @@ export function claims({ query, key, transport, config, clock = Date.now }) {
       "SELECT c.* FROM wander_challenge c JOIN wander_member m ON m.picker=c.picker AND m.trip=c.trip WHERE c.id::text=$1 AND c.trip=$2 AND c.browser=$3 AND c.state='sent' AND m.active AND c.created>$4 AND c.attempts<5",
       [id, trip.id, hash('browser', browser), clock() - 300000],
     )[0]
-    if (!c) throw problem(400, 'That code expired or was replaced. Request a new code.')
+    if (!c) throw problem(400, 'That code has expired or been replaced. Tap “Send a new code” for a fresh one.')
     if (!timingSafeEqual(Buffer.from(c.digest), Buffer.from(hash(id, code)))) {
       query('UPDATE wander_challenge SET attempts=attempts+1 WHERE id=$1', [id])
-      throw problem(400, 'That code doesn’t match. Check your private message and try again.')
+      throw problem(400, 'That code doesn’t match. Double-check the private message and give it another go.')
     }
     query('BEGIN')
     let cookie
@@ -137,7 +137,7 @@ export function claims({ query, key, transport, config, clock = Date.now }) {
       recent.filter((g) => g.browser === binding).length >= GUEST_PER_BROWSER ||
       recent.filter((g) => g.trip === trip.id).length >= GUEST_PER_TRIP
     )
-      throw problem(429, 'Lots of guests joined just now. Please try again in a little while.')
+      throw problem(429, 'Lots of guests just joined! Give it a few minutes, then try again.')
     const cookie = token()
     query('INSERT INTO wander_guest_session VALUES($1,$2,$3,$4,$5)', [
       hash('guest', cookie),
