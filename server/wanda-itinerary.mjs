@@ -54,7 +54,7 @@ export function cleanPlanText(value, limit) {
  * Turn a model `itinerary` decision into a chat reply, or explain what was wrong so the model can repair it.
  * Returns { itinerary, reply } or { problem }.
  */
-export function buildItinerary(decision, input, previous) {
+export function buildItinerary(decision, input, previous, { group = false } = {}) {
   const { destination, days, plan, title: intro } = decision ?? {}
   if (!itineraryDestination(destination))
     return { problem: 'destination must be a plain place name copied from the message' }
@@ -83,7 +83,9 @@ export function buildItinerary(decision, input, previous) {
   const introText = cleanPlanText(intro, LIMITS.intro)
   const opening = introText && !FACTUAL.test(introText)
     ? introText
-    : `Here’s a ${days === 1 ? 'one-day' : days + '-day'} ${destination} plan to start from!`
+    : group
+      ? `Here’s a ${days === 1 ? 'one-day' : days + '-day'} ${destination} draft built from everyone’s ideas!`
+      : `Here’s a ${days === 1 ? 'one-day' : days + '-day'} ${destination} plan to start from!`
   const reply = [
     opening,
     ...byDay.flatMap((stops, i) => [

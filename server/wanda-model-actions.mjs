@@ -10,6 +10,7 @@ import { modelText } from './wanda-claude.mjs'
 import { FEATURE_OFF, OVERLOADED, RESTING, TRY_THIS } from './wanda-voice.mjs'
 import { expenseSubject } from './wanda-replies.mjs'
 import { buildItinerary, itineraryRequest, planningDetails, planningQuestion } from './wanda-itinerary.mjs'
+import { gatherQuestion, ideaAck, ideaText, memberName, planningSession } from './wanda-planning.mjs'
 
 const moneyKinds = ['expense', 'personal_budget', 'group_target', 'hypothetical', 'correct']
 const budgetKinds = [
@@ -184,8 +185,37 @@ export function decisionRoute({ decision, context, doc, config, language, pendin
     )
   const isPlanningQuestion = /^itinerary_/.test(reason ?? '')
   if (planning) {
+    // A fresh planning request asks the group first instead of jumping to suggestions. Replies to an
+    // existing plan and answers to a pending question (including "yes, draft it") keep going straight on.
+    const sameTrip = (d) =>
+      !!itineraryContext && (!d || d.normalize('NFKC').toLowerCase().trim() === String(itineraryContext.destination).normalize('NFKC').toLowerCase().trim())
+    const fresh = !pending && !reference?.outcome?.itinerary && !(kind === 'itinerary' && sameTrip(decision.destination))
+    if (fresh && (kind === 'itinerary' || (kind === 'clarify' && isPlanningQuestion))) {
+      const session = planningSession(doc, context.chatId)
+      if (session) {
+        const name = memberName(doc, context.senderId)
+        const idea = ideaText(text)
+        if (idea)
+          return {
+            feature: 'clarify',
+            parsed: {
+              reply: ideaAck(name, session.ideas.length + 1, session.drafted),
+              planningIdea: { chatId: context.chatId, senderId: context.senderId, name, text: idea },
+            },
+          }
+      }
+      return {
+        feature: 'clarify',
+        parsed: {
+          reply: gatherQuestion(planningDetails(original, decision, null)),
+          planningStart: { chatId: context.chatId, startedBy: context.senderId, original },
+        },
+      }
+    }
     if (kind === 'itinerary') {
-      const proposed = buildItinerary(decision, original, itineraryContext)
+      const proposed = buildItinerary(decision, original, itineraryContext, {
+        group: pending?.prompt.reason === 'itinerary_draft',
+      })
       if (!proposed.problem) return { feature: 'clarify', parsed: proposed }
       // Still unusable after the repair retry: ask for what's actually missing.
       const { reason: missing, question } = planningQuestion(planningDetails(original, decision, itineraryContext))

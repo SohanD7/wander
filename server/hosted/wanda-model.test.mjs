@@ -55,10 +55,13 @@ async function provider(url, init) {
   return Response.json({ ok: true, status: 'message_sent', id: 7000 + sends.length, record: { guid: 'm' + sends.length } })
 }
 let id = 1
-const post = (text, handle = alice) => {
+const post = (text, handle = alice, replyTo) => {
   const raw = JSON.stringify({
     event: 'message.received',
-    message: { kind: 'message', status: 'received', direction: 'in', chat_id: chat, handle, id: id++, text },
+    message: {
+      kind: 'message', status: 'received', direction: 'in', chat_id: chat, handle, id: id++, text,
+      ...(replyTo ? { reply_to: { id: replyTo } } : {}),
+    },
   })
   return fetch(origin + '/webhooks/zerosettle', {
     method: 'POST',
@@ -73,11 +76,24 @@ const until = async (check, ms = 4000) => {
     await new Promise((r) => setTimeout(r, 20))
   }
 }
-async function ask(text) {
+/** Send a message and return Wanda's reply text (and its provider id, for replying to it). */
+async function say(text, { handle = alice, replyTo } = {}) {
   const before = sends.length
-  expect((await post(text)).status).toBe(200)
+  expect((await post(text, handle, replyTo)).status).toBe(200)
   await until(() => sends.slice(before).some((s) => s.chat_id === chat && s.text))
-  return sends.slice(before).find((s) => s.chat_id === chat && s.text).text
+  const index = sends.findIndex((s, i) => i >= before && s.chat_id === chat && s.text)
+  return { text: sends[index].text, id: 7000 + index + 1 }
+}
+const ask = async (text, options) => (await say(text, options)).text
+/** Open a planning session with NY and say yes, so the next model behaviors drive the draft. */
+async function draftWith(...behaviors) {
+  script = [() => respond(goodPlan)]
+  const question = await say(NY)
+  modelCalls.length = 0
+  script = behaviors
+  const reply = await ask('yes please', { handle: bob, replyTo: question.id })
+  await ask('@Wanda stop planning')
+  return reply
 }
 
 let dir, service
@@ -126,24 +142,50 @@ describe('reproducing “New York for 3 days”', () => {
     expect(buildItinerary(ok.decision, NY).problem).toBeUndefined()
   })
 
-  it('answers the exact message with a real day-by-day plan', async () => {
+  it('asks the group first instead of jumping to suggestions', async () => {
     script = [() => respond(goodPlan)]
     const reply = await ask(NY)
+    expect(reply).toMatch(/^New York for 3 days, love it! Before I suggest anything, a few quick questions:/)
+    expect(reply).toMatch(/What’s everyone into/)
+    expect(reply).toMatch(/Everyone feel free to chime in/)
+    expect(reply).not.toMatch(/Central Park|couldn’t/)
+    await ask('@Wanda stop planning')
+  })
+
+  it('gathers ideas from anyone, then drafts a real day-by-day plan when someone says yes', async () => {
+    script = [() => respond(goodPlan)]
+    const question = await say(NY)
+    // Ideas from two people, replying to different Wanda messages, never call the model.
+    modelCalls.length = 0
+    const first = await say('We love pizza and jazz clubs', { handle: bob, replyTo: question.id })
+    expect(first.text).toMatch(/^Got it! I’ve added that to the trip ideas\. Anyone else\? Or shall I create a draft itinerary\?$/)
+    const second = await say('Something with a view, and not too packed', { handle: alice, replyTo: first.id })
+    expect(second.text).toMatch(/Anyone else want to add something\? Or shall I create a draft itinerary\?$/)
+    expect(modelCalls).toHaveLength(0)
+    // Anyone can say yes; everyone's ideas reach Claude as one brief.
+    script = [() => respond(goodPlan)]
+    const reply = await ask('yes!', { handle: bob, replyTo: second.id })
+    expect(modelCalls).toHaveLength(1)
+    const followUp = modelCalls[0].input.followUp
+    expect(followUp.questionType).toBe('itinerary_draft')
+    expect(followUp.original).toContain('New York for 3 days')
+    expect(followUp.original).toContain('pizza and jazz clubs')
+    expect(followUp.original).toContain('not too packed')
     expect(reply).toContain('New York for three days, let’s do it!')
     expect(reply).toMatch(/Day 1\n• Central Park: Stroll the Mall and Bethesda Terrace/)
-    expect(reply).toContain('• Brooklyn Bridge')
     // Hours, prices, booking links and URLs never reach the chat.
     expect(reply).toContain('• Statue of Liberty\n')
     expect(reply).not.toMatch(/9am|\$25|https?:|example\.com|Book at/i)
-    expect(reply).toMatch(/double-check before you go/)
-    expect(reply).not.toMatch(/couldn’t/)
+    // A reply to the draft adds another idea and offers to update it.
+    const more = await ask('Can we fit in a food market?', { handle: alice, replyTo: 7000 + sends.length })
+    expect(more).toMatch(/Or shall I update the draft itinerary\?$/)
+    expect(await ask('@Wanda stop planning')).toMatch(/stop gathering trip ideas/)
   })
 })
 
 describe('repair and failure replies', () => {
   it('retries once with the validation problem, then succeeds', async () => {
-    script = [() => respond({ kind: 'itinerary', destination: 'New York', days: 3 }), () => respond(goodPlan)]
-    const reply = await ask(NY)
+    const reply = await draftWith(() => respond({ kind: 'itinerary', destination: 'New York', days: 3 }), () => respond(goodPlan))
     expect(modelCalls).toHaveLength(2)
     expect(modelCalls[0].input.repair).toBeUndefined()
     expect(modelCalls[1].input.repair).toMatch(/plan needs/)
@@ -151,38 +193,42 @@ describe('repair and failure replies', () => {
   })
 
   it('retries invalid JSON output too', async () => {
-    script = [
+    expect(await draftWith(
       () => Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"kind":' }] }),
       () => respond(goodPlan),
-    ]
-    expect(await ask(NY)).toContain('Central Park')
+    )).toContain('Central Park')
     expect(modelCalls[1].input.repair).toBe('the answer was not valid JSON')
   })
 
   it('asks for exactly what is missing when the plan still fails', async () => {
-    script = [() => respond(capturedBefore), () => respond(capturedBefore)]
-    const reply = await ask(NY)
+    const reply = await draftWith(() => respond(capturedBefore), () => respond(capturedBefore))
     expect(modelCalls).toHaveLength(2)
     expect(reply).toMatch(/^New York for 3 days, love it! What’s the group into\?/)
   })
 
-  it('asks for the destination when there is none, in Claude’s own friendly words when valid', async () => {
-    script = [() => respond({ kind: 'clarify', reason: 'itinerary_destination', draft: 'itinerary', question: 'Ooh, fun! Where are you all headed?' })]
-    expect(await ask('Wanda help us plan a trip')).toBe('Ooh, fun! Where are you all headed?')
-    // A question that blames or carries digits/links falls back to our template.
-    script = [() => respond({ kind: 'clarify', reason: 'itinerary_destination', draft: 'itinerary', question: 'Invalid request, call 2025550101?' })]
-    expect(await ask('Wanda plan a getaway for us')).toBe('Where are you headed? Just reply with the city or area.')
+  it('says the draft was built from everyone’s ideas when the model gives no intro', async () => {
+    const reply = await draftWith(() => respond({ ...goodPlan, title: undefined }))
+    expect(reply).toMatch(/^Here’s a 3-day New York draft built from everyone’s ideas!/)
+  })
+
+  it('asks where and how long when the request has neither', async () => {
+    script = [() => respond({ kind: 'clarify', reason: 'itinerary_destination', draft: 'itinerary', question: 'Where to?' })]
+    const reply = await ask('Wanda help us plan a trip')
+    expect(reply).toMatch(/^Ooh, a trip! Before I suggest anything/)
+    expect(reply).toContain('• Where are you headed?\n• How many days do you have?\n• What’s everyone into')
+    await ask('@Wanda stop planning')
   })
 
   it('reaches the model for natural phrasing the old regex missed', async () => {
-    script = [() => respond({ ...goodPlan, destination: 'Chicago', days: 1, title: undefined, plan: ['1|Millennium Park|Cloud Gate', '1|Art Institute of Chicago|'] })]
-    const reply = await ask('wanda any thoughts on how we spend our day in Chicago?')
-    expect(reply).toContain('Millennium Park')
+    script = [() => respond({ ...goodPlan, destination: 'Chicago', days: 1, title: undefined, plan: ['1|Millennium Park|Cloud Gate'] })]
+    expect(await ask('wanda any thoughts on how we spend our day in Chicago?')).toMatch(/^Chicago for a day, love it!/)
+    await ask('@Wanda stop planning')
   })
 
   it('is honest when the provider is down, slow or rate limited', async () => {
     script = [() => new Response('{}', { status: 529 })]
     expect(await ask(NY)).toBe(OVERLOADED)
+    expect(await draftWith(() => new Response('{}', { status: 529 }))).toBe(OVERLOADED)
     script = [() => new Response(null, { status: 429 })]
     expect(await ask(NY)).toBe(OVERLOADED)
     script = [(input, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)))]
@@ -192,16 +238,23 @@ describe('repair and failure replies', () => {
 
 describe('privacy on the itinerary path', () => {
   it('still strips emails, phone numbers, codes and tokens before anything reaches the model', async () => {
-    script = [() => respond({ kind: 'itinerary', destination: 'New York', days: 3 }), () => respond(goodPlan)]
     const secret = 'A'.repeat(48)
-    await ask(NY + ' — text me at +1 (202) 555-0101 or sam@example.com, my code is 482913, token ' + secret)
-    expect(modelCalls).toHaveLength(2)
+    const leaky = ' — text me at +1 (202) 555-0101 or sam@example.com, my code is 482913, token ' + secret
+    script = [() => respond(goodPlan)]
+    const question = await say(NY + leaky)
+    // The idea and the draft brief carry the same details; none may reach the model.
+    await say('Maya says call her at 202-555-0101 about the jazz club', { handle: bob, replyTo: question.id })
+    script = [() => respond({ kind: 'itinerary', destination: 'New York', days: 3 }), () => respond(goodPlan)]
+    await ask('yes', { handle: bob, replyTo: question.id })
+    await ask('@Wanda stop planning')
+    expect(modelCalls).toHaveLength(3)
     for (const call of modelCalls) {
       const sent = JSON.stringify(call.body)
       for (const leak of ['555-0101', '2025550101', 'sam@example.com', '482913', secret]) expect(sent).not.toContain(leak)
-      expect(call.input.text).toContain('[phone]')
-      expect(call.input.text).toContain('[email]')
-      expect(call.input.text).toContain('[token]')
+      const visible = JSON.stringify(call.input)
+      expect(visible).toContain('[phone]')
+      expect(visible).toContain('[email]')
+      expect(visible).toContain('[token]')
     }
   })
 })

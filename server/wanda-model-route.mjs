@@ -166,9 +166,9 @@ export function createWandaModel({ config, language, persistNow, service }) {
         ? null
         : result.category === 'invalid_output'
           ? result.problem ?? 'the answer did not match the schema'
-          : result.decision?.kind === 'itinerary'
+          : result.decision?.kind === 'itinerary' && (planningLocked || itineraryContext)
             ? buildItinerary(result.decision, original, itineraryContext).problem ?? null
-            : null
+            : null // a fresh request opens a group planning session first, so no plan is shown yet
     const interpret = admitted
       ? interpretClaude(settings, input, meta, fetchImpl, stop.signal).then(async (first) => {
           const problem = repairable(first)

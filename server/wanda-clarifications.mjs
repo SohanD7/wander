@@ -15,6 +15,20 @@ import { editCanvas } from './hosted/edits.mjs'
 import { checklistItems } from '../src/collab/checklists.mjs'
 import { tripMoney } from './zerosettle-budget.mjs'
 import { applyImport } from './wanda-plan-import.mjs'
+import {
+  addPlanningIdea,
+  addPlanningMessage,
+  endPlanning,
+  isPlanningStop,
+  ideaAck,
+  ideaText,
+  isDraftGo,
+  memberName,
+  planningBrief,
+  planningSession,
+  planningSessionId,
+  startPlanning,
+} from './wanda-planning.mjs'
 
 const TTL = 15 * 60 * 1000
 const MAX_PENDING = 50
@@ -54,8 +68,13 @@ export function createWandaClarifications(options) {
     enabled: true,
     mapName: deliveryMap,
     commandName: receiptName,
-    apply(doc, context, { prompt, reply, rename, itinerary, planReview, removal, removalReview }) {
+    apply(doc, context, { prompt, reply, rename, itinerary, planReview, removal, removalReview, planningStart, planningIdea, planningEnd }) {
       if (removalReview) return resolveWidgetRemoval(doc, context, removalReview)
+      // Group planning: open a session, or add someone's idea to it (see wanda-planning.mjs).
+      if (planningStart) startPlanning(doc, { ...planningStart, messageId: context.messageId }, clock())
+      if (planningIdea) addPlanningIdea(doc, { ...planningIdea, messageId: context.messageId }, clock())
+      if (planningEnd) endPlanning(doc, planningEnd)
+      if (itinerary && context.chatId) addPlanningMessage(doc, context.chatId, context.messageId, clock())
       if (removal) ({ prompt, reply } = previewWidgetRemoval(doc, removal))
       if (planReview) {
         const result = applyImport(doc, context, planReview)
@@ -357,6 +376,38 @@ export function createWandaClarifications(options) {
       ? /^answer\b/i.test(address ?? '')
       : /^\s*@wanda\s+answer\b/i.test(context.text)
     const removalAnswer = widgetRemovalAnswer(wandaConversationText(context.text))
+    // An open group-planning session takes replies from anyone in the chat, not just the requester.
+    const session = modelEnabled ? planningSession(doc, context.chatId, now) : null
+    if (session) {
+      const phrasing = wandaConversationText(context.text)
+      const inSession = context.replyTo && session.askIds.some((id) => matchesReply(jobs.get(id), context.replyTo))
+      const stop = isPlanningStop(phrasing) || /^stop planning|^end planning/i.test(phrasing)
+      if (inSession || (!context.replyTo && address && (isDraftGo(phrasing) || stop))) {
+        if (stop)
+          return {
+            feature: 'clarify',
+            parsed: { reply: 'No problem, I’ll stop gathering trip ideas. Ask me anytime to start again!', planningEnd: context.chatId },
+          }
+        if (isDraftGo(phrasing))
+          return {
+            pendingModel: {
+              id: planningSessionId(context.chatId),
+              prompt: { type: 'model', draft: 'itinerary', reason: 'itinerary_draft', original: planningBrief(session) },
+              answer: 'Yes, please create the draft itinerary now from everyone’s ideas.',
+            },
+          }
+        const text = ideaText(phrasing)
+        if (!text) return { ignore: true }
+        const name = memberName(doc, context.senderId)
+        return {
+          feature: 'clarify',
+          parsed: {
+            reply: ideaAck(name, session.ideas.length + 1, session.drafted),
+            planningIdea: { chatId: context.chatId, senderId: context.senderId, name, text },
+          },
+        }
+      }
+    }
     let selected
     if (context.replyTo) {
       selected = [...pending].find(([id]) => matchesReply(jobs.get(id), context.replyTo))
@@ -459,7 +510,11 @@ export function createWandaClarifications(options) {
   }
 
   function active(id, context) {
-    const entry = feature.room()?.doc.getMap(promptMap).get(id)
+    const doc = feature.room()?.doc
+    // A planning session is shared: anyone in the chat can ask for the draft while it's open.
+    if (typeof id === 'string' && id.startsWith('plan:'))
+      return !!doc && !!planningSession(doc, context.chatId, clock()) && id === planningSessionId(context.chatId)
+    const entry = doc?.getMap(promptMap).get(id)
     return entry?.senderId === context.senderId && entry.expiresAt > clock()
   }
 
