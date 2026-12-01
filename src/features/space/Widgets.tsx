@@ -1,9 +1,21 @@
 import { PilotBudgetBody } from './PilotBudgetBody'
 import { SavedPlacesBody } from './SavedPlacesBody'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { checklistItems } from '../../collab/checklists.mjs'
-import { isPastDue, pollDateBounds, pollWaiting, reminderText } from '../../collab/poll-deadline.mjs'
+import {
+  countdownText,
+  countdownTick,
+  deadlineLabel,
+  instantToZoned,
+  isSettableDeadline,
+  pollDateBounds,
+  pollDeadline,
+  pollWaiting,
+  reminderText,
+  zonedTimeToInstant,
+  type PollDeadlineSource,
+} from '../../collab/poll-deadline.mjs'
 import { amountText, tripFinances } from '../../collab/pilot-budget.mjs'
 import { useTrip, useYMap, useYArray } from '../../collab/TripProvider'
 import type { BudgetWidget, ChecklistWidget, MapWidget, NoteWidget, VoteWidget } from '../../collab/types'
@@ -105,41 +117,85 @@ export function VoteBody({ w }: { w: VoteWidget }) {
         {voters} of {Math.max(w.eligible, voters)} voted · {w.closes}
       </p>
       <PollDeadline
-        due={w.due}
+        poll={w}
         question={w.question}
         waiting={waitingIds.map((id) => (id === session?.id ? 'you' : (members[id]?.name ?? 'Trip member')))}
         reminderNames={waitingIds.filter((id) => id !== session?.id).map((id) => members[id]?.name ?? 'Trip member')}
         link={location.origin + location.pathname}
-        onDue={(value) => actions.setPollDue(w.id, value)}
+        onDue={(value, timeZone) => actions.setPollDue(w.id, value, timeZone)}
       />
     </div>
   )
 }
 
+/** The viewer's own IANA time zone (falls back to UTC if the browser won't say). */
+const viewerTimeZone = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  } catch {
+    return 'UTC'
+  }
+}
+
+/** Re-render on a schedule that matches the countdown's precision (every second in the last hour). */
+function useCountdown(at: number | undefined) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (at === undefined) return
+    const delay = countdownTick(at, now)
+    if (delay === null) return
+    const t = setTimeout(() => setNow(Date.now()), delay)
+    return () => clearTimeout(t)
+  }, [at, now])
+  return now
+}
+
 /**
- * Reply-by date, who hasn't voted, and a copy-to-clipboard reminder for the group chat.
- * Nothing is sent automatically: the organizer pastes the reminder into the chat themselves.
+ * Deadline (date + time, in the viewer's time zone) with a live countdown, who hasn't voted, and a
+ * copy-to-clipboard reminder for the group chat. Nothing is sent automatically: the organizer pastes the
+ * reminder into the chat themselves.
  */
 export function PollDeadline({
-  due,
+  poll,
   waiting,
   reminderNames,
   question,
   link,
   onDue,
 }: {
-  due?: string
+  poll: PollDeadlineSource
   waiting: string[]
   reminderNames: string[]
   question: string
   link?: string
-  onDue: (value: string) => void
+  /** ISO instant (or '' to clear) plus the setter's zone. May return or resolve to an error message. */
+  onDue: (dueAt: string, timeZone: string) => unknown
 }) {
   const [copied, setCopied] = useState(false)
   const [manualCopy, setManualCopy] = useState(false)
-  const { today, max } = pollDateBounds()
-  const late = isPastDue(due, today)
-  const reminder = reminderText({ question, due, names: reminderNames, link })
+  const [draft, setDraft] = useState<{ date: string; time: string } | null>(null)
+  const [problem, setProblem] = useState('')
+  const zone = viewerTimeZone()
+  const deadline = pollDeadline(poll)
+  const now = useCountdown(deadline?.at)
+  const closed = !!deadline && deadline.at <= now
+  const { today, max } = pollDateBounds(now)
+  const shown = draft ?? (deadline ? instantToZoned(deadline.at, zone) : { date: '', time: '' })
+  const exact = deadline ? deadlineLabel(deadline, zone) : ''
+  const setterZone = deadline && deadline.timeZone !== zone && !deadline.legacy ? deadlineLabel(deadline) : ''
+  const reminder = reminderText({ question, poll, names: reminderNames, link })
+  const change = async (next: { date: string; time: string }) => {
+    setProblem('')
+    if (!next.date || !next.time) return setDraft(next)
+    const at = zonedTimeToInstant(next.date, next.time, zone)
+    if (!isSettableDeadline(at)) {
+      setDraft(next)
+      return setProblem(at <= Date.now() ? 'Pick a time that’s still ahead.' : 'Pick a deadline within two years.')
+    }
+    setDraft(null)
+    const error = await onDue(new Date(at).toISOString(), zone)
+    if (typeof error === 'string' && error) setProblem(error)
+  }
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(reminder)
@@ -153,22 +209,58 @@ export function PollDeadline({
   }
   return (
     <div className="space-y-1.5 text-xs text-ink/55">
-      <label className="flex items-center gap-2">
-        <span className={late ? 'font-semibold text-sunset' : undefined}>{late ? 'reply-by date passed (UTC)' : 'reply by (UTC)'}</span>
+      {deadline && (
+        <p title={exact + (setterZone ? ' · set as ' + setterZone : '')}>
+          <span className={'font-semibold ' + (closed ? 'text-sunset' : 'text-ink/80')} aria-live="polite">
+            {countdownText(deadline.at, now)}
+          </span>{' '}
+          · {exact}
+        </p>
+      )}
+      <fieldset className="flex flex-wrap items-center gap-2">
+        <legend className="sr-only">Poll deadline</legend>
+        <span>{deadline ? 'change deadline' : 'set a deadline'}</span>
         <input
           type="date"
-          value={due ?? ''}
+          value={shown.date}
           min={today}
           max={max}
-          onChange={(e) => onDue(e.target.value)}
-          aria-label="reply-by date"
+          onChange={(e) => void change({ date: e.target.value, time: shown.time || '18:00' })}
+          aria-label="deadline date"
           className="h-7 rounded-pill bg-white/70 px-2 text-xs text-ink"
         />
-      </label>
+        <input
+          type="time"
+          value={shown.time}
+          onChange={(e) => void change({ date: shown.date, time: e.target.value })}
+          aria-label="deadline time"
+          className="h-7 rounded-pill bg-white/70 px-2 text-xs text-ink"
+        />
+        {deadline && (
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(null)
+              setProblem('')
+              void onDue('', zone)
+            }}
+            className="rounded-pill px-2 py-0.5 font-semibold text-ink/60 hover:bg-white/70"
+          >
+            clear
+          </button>
+        )}
+      </fieldset>
+      {problem && (
+        <p role="alert" className="text-sunset">
+          {problem}
+        </p>
+      )}
       {waiting.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          <span>waiting on {waiting.join(', ')}</span>
-          {reminderNames.length > 0 && (
+          <span>
+            {closed ? 'didn’t vote' : 'waiting on'} {waiting.join(', ')}
+          </span>
+          {reminderNames.length > 0 && !closed && (
             <button
               type="button"
               onClick={() => void copy()}

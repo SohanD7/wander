@@ -11,7 +11,7 @@ import {
 } from '../../src/collab/checklists.mjs'
 import { parseBudgetAmount } from '../../src/collab/pilot-budget.mjs'
 import { placeWidget, snap } from '../../src/collab/placement.mjs'
-import { replyByText, isSettablePollDate } from '../../src/collab/poll-deadline.mjs'
+import { deadlineFields, parseDeadlineEdit } from '../../src/collab/poll-deadline.mjs'
 export function editCanvas(doc, identity, name, edit) {
   if (workspaceEdit(doc, edit, identity)) return
   const widgets = doc.getMap('widgets'),
@@ -88,15 +88,13 @@ export function editCanvas(doc, identity, name, edit) {
     return
   }
   if (w.type === 'vote' && edit.action === 'due') {
-    // An empty value clears the date and goes back to the original "no deadline".
-    if (edit.value === '') {
-      const rest = { ...w }
-      delete rest.due
-      widgets.set(w.id, { ...rest, closes: 'no deadline' })
-      return
-    }
-    if (!isSettablePollDate(edit.value)) throw problem(400, 'Pick a reply-by date from today through two years out (UTC).')
-    widgets.set(w.id, { ...w, due: edit.value, closes: replyByText(edit.value) })
+    // `value` is an ISO instant (or a legacy YYYY-MM-DD from an older client); '' clears the deadline.
+    // `tz` is the setter's IANA zone. Past, malformed or out-of-range deadlines are refused here, not
+    // just in the date/time inputs.
+    const parsed = parseDeadlineEdit(edit.value, edit.tz)
+    if (parsed.error) throw problem(400, parsed.error)
+    widgets.set(w.id, deadlineFields(w, parsed.clear ? null : parsed.at, parsed.timeZone))
+    if (!parsed.clear) doc.getMap('meta').set('timeZone', parsed.timeZone)
     return
   }
   if (w.type === 'vote' && edit.action === 'add-option') {

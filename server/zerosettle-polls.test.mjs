@@ -60,6 +60,42 @@ describe('Wanda mechanical poll commands', () => {
   })
 })
 
+describe('Wanda poll deadlines', () => {
+  it('splits a deadline off the last segment or the question', () => {
+    expect(parseWandaPoll('@Wanda poll Dinner? | Tacos | Ramen | reply by friday 6pm')).toEqual({ valid: true, question: 'Dinner?', options: ['Tacos', 'Ramen'], deadline: 'friday 6pm' })
+    expect(parseWandaPoll('@Wanda poll Dinner? reply by friday 6pm | Tacos | Ramen')).toEqual({ valid: true, question: 'Dinner?', options: ['Tacos', 'Ramen'], deadline: 'friday 6pm' })
+    expect(parseWandaPoll('@Wanda poll Dinner? | Tacos | Ramen | deadline: tomorrow noon').deadline).toBe('tomorrow noon')
+    // A deadline doesn't count as an option, so one real option is still invalid.
+    expect(parseWandaPoll('@Wanda poll Dinner? | Tacos | reply by friday')).toEqual({ valid: false })
+    // Ordinary options that merely contain "by" are untouched.
+    expect(parseWandaPoll('@Wanda poll How? | Drive by the coast | Fly').options).toEqual(['Drive by the coast', 'Fly'])
+  })
+  it('creates the poll with a timed deadline in the trip zone and says so in chat', async () => {
+    await fixture(async ({ post, serverDoc }) => {
+      serverDoc().getMap('meta').set('timeZone', 'America/New_York')
+      const payload = command(801); payload.message.text = '@Wanda poll Dinner? | Tacos | Ramen | reply by friday 6pm'
+      expect((await post(payload)).status).toBe(200)
+      const w = polls(serverDoc()).find((p) => p.question === 'Dinner?')
+      expect(w.dueTz).toBe('America/New_York')
+      expect(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).format(new Date(w.dueAt))).toBe('Fri, 18')
+      expect(w.closes).toMatch(/^reply by fri, .*, 6:00 pm est$/)
+      const reply = serverDoc().getMap('pilotPollDeliveries').get('deadline.zerosettle.message.received.801')
+      expect(reply.payload.text).toMatch(/^Poll’s up! Reply by Fri, .*, 6:00 PM EST\.$/)
+    })
+  })
+  it('falls back to the configured zone and refuses an unreadable deadline without creating a poll', async () => {
+    await fixture(async ({ post, serverDoc }) => {
+      const payload = command(802); payload.message.text = '@Wanda poll Dinner? | Tacos | Ramen | reply by friday 25pm'
+      expect((await post(payload)).status).toBe(200)
+      expect(polls(serverDoc()).some((p) => p.question === 'Dinner?')).toBe(false)
+      expect(serverDoc().getMap('pilotPollDeliveries').get('reply.zerosettle.message.received.802').payload.text).toMatch(/couldn’t read that time/)
+      const ok = command(803); ok.message.text = '@Wanda poll Lunch? | Pho | Pizza | reply by tomorrow noon'
+      await post(ok)
+      expect(polls(serverDoc()).find((p) => p.question === 'Lunch?').dueTz).toBe('Asia/Tokyo')
+    }, undefined, { timeZone: 'Asia/Tokyo' })
+  })
+})
+
 describe('signed native poll integration', () => {
   it('creates one live canvas poll, persists mapping, replaces multi-selections and removals, and rejects stale events across restart', async () => {
     await fixture(async ({ post, doc, serverDoc, restart, requests }) => {

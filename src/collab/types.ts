@@ -36,7 +36,11 @@ export interface VoteWidget extends WidgetBase {
   options: { id: string; text: string }[]
   eligible: number
   closes: string
-  /** Optional reply-by date (YYYY-MM-DD). When set, `closes` reads "reply by fri, dec 4". */
+  /** Deadline instant (ISO 8601 UTC). When set, `closes` reads "reply by fri, dec 4, 6:00 pm pst". */
+  dueAt?: string
+  /** IANA time zone of whoever set the deadline, used for labels. */
+  dueTz?: string
+  /** Legacy date-only deadline (YYYY-MM-DD) from older polls: end of that day in `dueTz`, else UTC. */
   due?: string
   nativePoll?: { commandId: string; state: 'pending' | 'sending' | 'sent' | 'failed' | 'uncertain'; reason?: string }
 }

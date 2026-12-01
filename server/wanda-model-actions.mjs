@@ -218,7 +218,10 @@ export function decisionRoute({ decision, context, doc, config, language, pendin
   }
   if (kind === 'poll') {
     if (![decision.question, ...items].every(singleLine)) return ask('details')
-    const poll = parseWandaPoll('@Wanda poll ' + [decision.question, ...items].join(' | '))
+    const deadline = typeof decision.deadline === 'string' && singleLine(decision.deadline) && decision.deadline.trim()
+    const poll = parseWandaPoll(
+      '@Wanda poll ' + [decision.question, ...items, ...(deadline ? ['reply by ' + deadline] : [])].join(' | '),
+    )
     return { feature: 'poll', parsed: poll }
   }
   if (kind === 'list_rename' || kind === 'poll_rename') {

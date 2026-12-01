@@ -32,6 +32,8 @@ export function boardView(doc, identity, { guest = false } = {}) {
           return count + ' of ' + Math.max(count, w.eligible || 0) + ' voted · ' + (w.closes || 'no deadline')
         })(),
         due: w.due,
+        dueAt: w.dueAt,
+        dueTz: w.dueTz,
         waiting: waitingIds?.map((id) => (id === identity ? 'you' : member(id))),
         reminderNames: waitingIds?.filter((id) => id !== identity).map((id) => member(id)),
         nativePoll: w.nativePoll && {

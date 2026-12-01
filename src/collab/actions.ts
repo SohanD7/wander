@@ -4,7 +4,7 @@ import type { Day, Expense, Stop, TripSnapshot, Widget, WidgetType } from './typ
 
 import { ensureChecklist, appendChecklistItems, editChecklistItem, removeChecklistItem, clearChecklist, placementWidgets } from './checklists.mjs'
 import { placeWidget, snap } from './placement.mjs'
-import { replyByText, isSettablePollDate } from './poll-deadline.mjs'
+import { deadlineFields, parseDeadlineEdit } from './poll-deadline.mjs'
 export { GRID, snap } from './placement.mjs'
 
 const maxZ = (room: TripRoom) => Math.max(0, ...Array.from(room.widgets.values()).map((w) => w.z))
@@ -82,15 +82,20 @@ export function makeActions(room: TripRoom, me: Session) {
       const w = room.widgets.get(id)
       if (w) room.widgets.set(id, { ...w, ...patch } as Widget)
     },
-    /** Set a poll's reply-by date (YYYY-MM-DD), or clear it with '' to go back to "no deadline". */
-    setPollDue(id: string, due: string) {
+    /**
+     * Set a poll's deadline to an ISO instant in the setter's time zone, or clear it with '' to go back
+     * to "no deadline". Past or out-of-range deadlines are ignored. Returns an error message, if any.
+     */
+    setPollDue(id: string, dueAt: string, timeZone: string): string | undefined {
       const w = room.widgets.get(id)
       if (w?.type !== 'vote') return
-      if (!due) {
-        const rest = { ...w }
-        delete rest.due
-        room.widgets.set(id, { ...rest, closes: 'no deadline' })
-      } else if (isSettablePollDate(due)) room.widgets.set(id, { ...w, due, closes: replyByText(due) ?? w.closes })
+      const parsed = parseDeadlineEdit(dueAt, timeZone)
+      if ('error' in parsed) return parsed.error
+      room.doc.transact(() => {
+        room.widgets.set(id, deadlineFields(w, 'clear' in parsed ? null : parsed.at, timeZone) as Widget)
+        // Wanda reads deadlines typed in chat ("reply by friday 6pm") in the trip's last-used zone.
+        if ('at' in parsed) room.meta.set('timeZone', parsed.timeZone)
+      })
     },
     removeWidget(id: string) {
       room.doc.transact(() => {

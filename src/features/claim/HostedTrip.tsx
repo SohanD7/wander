@@ -50,6 +50,8 @@ interface Card {
   nativePoll?: { state: string; unsupported: boolean }
   voteSummary?: string
   due?: string
+  dueAt?: string
+  dueTz?: string
   waiting?: string[]
   reminderNames?: string[]
   usesPhoton?: boolean
@@ -740,12 +742,19 @@ function Canvas() {
                   {w.voteSummary && <p className="text-xs text-ink/55">{w.voteSummary}</p>}
                   {w.type === 'vote' && (
                     <PollDeadline
-                      due={w.due}
+                      poll={w}
                       question={w.title}
                       waiting={w.waiting ?? []}
                       reminderNames={w.reminderNames ?? []}
                       link={invite || undefined}
-                      onDue={(value) => void mutate({ action: 'due', card: w.id, value })}
+                      onDue={(value, tz) =>
+                        guest
+                          ? GUEST_TIP
+                          : api('edit', { action: 'due', card: w.id, value, tz }).then(
+                              () => undefined,
+                              (e: Error) => e.message,
+                            )
+                      }
                     />
                   )}
                   {w.by && <p className="text-xs text-ink/55">Shared by {w.by}</p>}

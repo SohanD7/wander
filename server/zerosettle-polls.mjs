@@ -2,19 +2,40 @@ import { wandaCommandText } from './wanda-command.mjs'
 import { placementWidgets } from '../src/collab/checklists.mjs'
 import crypto from 'node:crypto'
 import { placeWidget } from '../src/collab/placement.mjs'
+import { deadlineFields, deadlineLabel, isTimeZone, parseDeadlinePhrase, splitDeadline } from '../src/collab/poll-deadline.mjs'
 import { createDeliveryQueue } from './zerosettle-delivery.mjs'
 import { providerMessageId, normalizeHandle, zeroSettleSenderId } from './zerosettle-protocol.mjs'
 
-export const POLL_USAGE = 'Use @Wanda poll Question? | Option 1 | Option 2 (2–12 different options; question ≤300 characters, options ≤150).'
+export const POLL_USAGE = 'Use @Wanda poll Question? | Option 1 | Option 2 (2–12 different options; question ≤300 characters, options ≤150). Add “| reply by friday 6pm” for a deadline.'
 const chars = (s) => [...s].length
 export function parseWandaPoll(text) {
   const command = wandaCommandText(text)
   if (command === null || !/^poll\b/i.test(command)) return null
   const parts = command.replace(/^poll\b/i, '').split('|').map((v) => v.trim())
-  const [question, ...options] = parts
+  let [question, ...options] = parts
+  // A deadline can be its own last segment ("| reply by friday 6pm") or end the question.
+  let deadline
+  const last = options.length ? splitDeadline(options.at(-1)) : null
+  if (last && !last.rest && last.phrase) {
+    deadline = last.phrase
+    options = options.slice(0, -1)
+  } else {
+    const inQuestion = splitDeadline(question)
+    if (inQuestion?.phrase && inQuestion.rest) {
+      deadline = inQuestion.phrase
+      question = inQuestion.rest
+    }
+  }
   const valid = question.length > 0 && chars(question) <= 300 && options.length >= 2 && options.length <= 12 &&
-    options.every((v) => chars(v) >= 1 && chars(v) <= 150) && new Set(options.map((v) => v.toLowerCase())).size === options.length
-  return valid ? { valid: true, question, options } : { valid: false }
+    options.every((v) => chars(v) >= 1 && chars(v) <= 150) && new Set(options.map((v) => v.toLowerCase())).size === options.length &&
+    (deadline === undefined || chars(deadline) <= 80)
+  return valid ? { valid: true, question, options, ...(deadline ? { deadline } : {}) } : { valid: false }
+}
+
+/** The zone chat deadlines are read in: the trip's last canvas deadline zone, else the server default. */
+export function tripTimeZone(doc, config) {
+  const zone = doc.getMap('meta').get('timeZone')
+  return isTimeZone(zone) ? zone : isTimeZone(config?.timeZone) ? config.timeZone : 'UTC'
 }
 const keyFor = (id) => 'zerosettle.poll.voted.' + id
 const token = (v) => typeof v === 'string' && v.length > 0 && v.length <= 128 && !/\s|\|/.test(v)
@@ -61,8 +82,8 @@ export function createPilotPolls({ config, roomForTrip, persistNow, fetchImpl = 
   const room = () => roomForTrip(config.tripId)
   const usable = (r) => r && r.doc.getMap('meta').get('seeded') && !r.doc.getMap('meta').get('deleted')
   const response = (status, body) => ({ status, body })
-  function saveReply(doc, commandId, text) {
-    const id = `reply.${commandId}`
+  function saveReply(doc, commandId, text, prefix = 'reply') {
+    const id = `${prefix}.${commandId}`
     if (!doc.getMap('pilotPollDeliveries').has(id)) doc.getMap('pilotPollDeliveries').set(id, {
       commandId, kind: 'text', chatId: config.chatId, state: 'pending', payload: { chat_id: config.chatId, text }, createdAt: Date.now(),
     })
@@ -134,17 +155,25 @@ export function createPilotPolls({ config, roomForTrip, persistNow, fetchImpl = 
     const r = room(); if (!usable(r)) return response(404, { error: 'trip not found' })
     const doc = r.doc, receipts = doc.getMap('pilotMessageReceipts'), previous = receipts.get(messageId)
     if (previous && (previous.senderId !== senderId || previous.text !== text)) return response(409, { error: 'messageId already used with different content' })
+    // Resolve "reply by friday 6pm" once, at first receipt; a replay reuses the stored receipt.
+    const deadline = !previous && parsed.valid && parsed.deadline
+      ? parseDeadlinePhrase(parsed.deadline, tripTimeZone(doc, config), Date.now()) ?? { error: 'I couldn’t read that deadline. Try something like “reply by friday 6pm”.' }
+      : null
     if (!previous) doc.transact(() => {
       const receipt = { senderId, text, command: 'wanda-poll' }
       if (!parsed.valid) saveReply(doc, messageId, POLL_USAGE)
+      else if (deadline?.error) saveReply(doc, messageId, deadline.error + ' I didn’t create the poll yet, so send it again with the new deadline.')
       else {
         const widgetId = 'w_poll_' + crypto.createHash('sha256').update(messageId).digest('hex').slice(0, 24)
         const options = parsed.options.map((text, i) => ({ id: `${widgetId}_o${i}`, text }))
         const widgets = doc.getMap('widgets')
-        widgets.set(widgetId, { id: widgetId, type: 'vote', ...placeWidget(placementWidgets(doc, widgets.values()), { type: 'vote', options, nativePoll: { commandId: messageId, state: 'pending' } }),
+        const card = { id: widgetId, type: 'vote', ...placeWidget(placementWidgets(doc, widgets.values()), { type: 'vote', options, nativePoll: { commandId: messageId, state: 'pending' } }),
           z: Math.max(0, ...[...widgets.values()].map((w) => w.z)) + 1, question: parsed.question, options,
           eligible: config.testers.length, closes: 'no deadline', nativePoll: { commandId: messageId, state: 'pending' },
-        })
+        }
+        widgets.set(widgetId, deadline ? deadlineFields(card, deadline.at, deadline.timeZone) : card)
+        // Kept apart from `reply.<id>`, which is reserved for a native-send failure notice.
+        if (deadline) saveReply(doc, messageId, 'Poll’s up! Reply by ' + deadlineLabel(deadline) + '.', 'deadline')
         doc.getMap('pilotNativePolls').set(messageId, { commandId: messageId, widgetId, chatId: config.chatId, question: parsed.question, options, senderId, state: 'pending' })
         doc.getMap('pilotPollDeliveries').set(`native.${messageId}`, { commandId: messageId, widgetId, kind: 'poll', chatId: config.chatId,
           payload: { chat_id: config.chatId, poll: { question: parsed.question, options: parsed.options } }, state: 'pending', createdAt: Date.now() })

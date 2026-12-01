@@ -6,6 +6,8 @@ import { parseWandaBudget } from './zerosettle-budget.mjs'
 import { parseWandaPlace } from './zerosettle-places.mjs'
 import { parseWandaList } from './zerosettle-lists.mjs'
 import { parseWandaPoll } from './zerosettle-polls.mjs'
+import { isTimeZone } from '../src/collab/poll-deadline.mjs'
+export const DEFAULT_TIME_ZONE = 'America/Los_Angeles'
 import { destinationVote } from './vote-command.mjs'
 import { linkMessage } from './link-message.mjs'
 import { createAcknowledgmentQueue } from './zerosettle-ack.mjs'
@@ -41,6 +43,8 @@ export function zeroSettleConfig(env = process.env) {
     geocoderDailyLimit: env.ZEROSETTLE_GEOCODER_DAILY_LIMIT,
     boardBaseUrl: env.ZEROSETTLE_BOARD_BASE_URL || (() => { try { return new URL(env.ZEROSETTLE_WEBHOOK_URL).origin } catch { return undefined } })(),
     apiKey: env.ZEROSETTLE_API_KEY,
+    // Fallback zone for deadlines typed in chat when nobody has set one on the canvas yet.
+    timeZone: isTimeZone(env.WANDA_TIME_ZONE) ? env.WANDA_TIME_ZONE : DEFAULT_TIME_ZONE,
   }
 }
 export function verifyZeroSettleSignature(secret, header, rawBody, now = Date.now()) {
