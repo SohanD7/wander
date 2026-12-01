@@ -86,6 +86,10 @@ See [the Twilio pilot guide](docs/TWILIO_PILOT.md) for exact signed-sample comma
 
 Wanda talks like a helpful friend in the group chat: warm, upbeat and short, with first names when we have them and at most one light emoji (on happy moments only). Failures say what Wanda can do next instead of only what went wrong. Security and money details stay exact: codes, amounts, currencies and who owes whom. The rules and the shared phrases (help nudge, "I'm a bit swamped", feature off, …) live in `server/wanda-voice.mjs`. `server/wanda-voice.test.mjs` fails if an old stock reply comes back or a reply uses more than one emoji.
 
+## Wanda + Claude
+
+With `ANTHROPIC_API_KEY` set, hosted Wanda sends addressed messages to Claude Haiku. Claude returns a constrained JSON decision, and Wander validates it and carries it out. Itinerary requests get a real day-by-day plan with well-known places for 1–3 days. Plans are read-only suggestions, checked so they never state hours, prices, bookings or links. An unusable answer is retried once with a repair note. If it still fails, Wanda asks for exactly what's missing. Outages get an honest "I'm a bit swamped" reply. Daily caps: `WANDA_CLAUDE_DAILY_CAP` (default 1000, all trips) and `WANDA_CLAUDE_TRIP_DAILY_CAP` (default 200 per trip). Sensitive identifiers are still redacted before anything reaches the model. Details: [docs/ZEROSETTLE_PILOT.md](docs/ZEROSETTLE_PILOT.md#conversational-itinerary-ideas).
+
 ## ZeroSettle iMessage group pilot
 
 `POST /webhooks/zerosettle` verifies the timestamped raw-body HMAC, restricts one group and its tester handles, and uses the shared Yjs vote/receipt handler. Server-only credential loading supports the existing private `.env.zeroSettle` key file. See [ZeroSettle setup, registration and verification](docs/ZEROSETTLE_PILOT.md). Tests: `npm test`; browser verification: `npm run build && node scripts/verify-zerosettle-pilot.mjs`. No outbound replies are generated.

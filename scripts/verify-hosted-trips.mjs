@@ -363,11 +363,14 @@ try {
   const dinnerPoll = (viewer) => viewer.locator('section[id^="widget-"]').filter({
     has: viewer.locator('input[value="Dinner?"]'),
   })
-  const dateField = dinnerPoll(page).getByLabel('reply-by date')
+  // Deadlines are a date and time; picking a date alone defaults the time to 6 PM in the viewer's zone.
+  const dateField = dinnerPoll(page).getByLabel('deadline date')
   const nextWeek = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)
   await dateField.fill(nextWeek)
-  await dinnerPoll(observer).getByText(/voted · reply by/).waitFor()
-  assert.equal(await dinnerPoll(observer).getByLabel('reply-by date').inputValue(), nextWeek)
+  await dinnerPoll(observer).getByText(/voted · reply by .*, 6:00 pm /).waitFor()
+  await dinnerPoll(observer).getByText(/\d+d \d+h left/).waitFor()
+  assert.equal(await dinnerPoll(observer).getByLabel('deadline date').inputValue(), nextWeek)
+  assert.equal(await dinnerPoll(observer).getByLabel('deadline time').inputValue(), '18:00')
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', {
       value: {
@@ -388,9 +391,9 @@ try {
   const manualCopy = dinnerPoll(page).getByRole('textbox', { name: 'Copy this reminder manually' })
   await manualCopy.waitFor()
   assert.equal(await manualCopy.inputValue(), reminder)
-  await dateField.fill('')
+  await dinnerPoll(page).getByRole('button', { name: 'clear', exact: true }).click()
   await dinnerPoll(observer).getByText(/voted · no deadline/).waitFor()
-  assert.equal(await dinnerPoll(observer).getByLabel('reply-by date').inputValue(), '')
+  assert.equal(await dinnerPoll(observer).getByLabel('deadline date').inputValue(), '')
   for (const p of [page, observer]) await p.getByRole('link', { name: 'itinerary' }).click()
   await page.getByRole('button', { name: 'add day 1' }).click()
   await observer.getByRole('button', { name: '+ add stop' }).click()
@@ -544,7 +547,7 @@ try {
 
   from = deliveries.length
   await post(A, 42, '@Wanda could you make a poll: Where should we eat?')
-  await expectDelivery(from, (payload) => payload.text?.startsWith('What are the options?'))
+  await expectDelivery(from, (payload) => payload.text?.startsWith('Ooh, a vote! What are the options?'))
   await post(A, 43, '@Wanda answer tacos or pizza', alice)
   await expectDelivery(from, (payload) => payload.poll?.question === 'Where should we eat?')
   await observer.getByRole('button', { name: 'vote for Tacos' }).waitFor()
@@ -596,7 +599,7 @@ try {
   assert.equal(deliveries.length, from)
   const unknownText = 'Could you teleport us, @Wanda?'
   const unknown = await askForHelp(77, unknownText)
-  assert.equal(unknown.reply.reply, 'I can help with your Wander trip. What are you trying to do? Try @Wanda help for examples.')
+  assert.equal(unknown.reply.reply, 'Happy to help with the trip! Tell me what you’re after, or send @Wanda help to see what I can do.')
   assert.equal((await (await post(A, 77, unknownText)).json()).duplicate, true)
   assert.equal(deliveries.length, from + 1)
   assert.deepEqual(await helpCardState(), beforeHelp)
@@ -661,9 +664,10 @@ try {
   assert.equal(budgetHelp.shortcuts[5], '@Wanda expense USD 84.50 | Dinner')
   const expenseText = 'Wanda expense $84.50 | Dinner'
   from = deliveries.length
-  const dinner = await worked(91, expenseText, 'Added Dinner for $84.50, split evenly across all 2 travelers.')
+  const dinner = await worked(91, expenseText)
+  assert.equal(dinner.reply, 'Got it, Alex! Added Dinner for $84.50, split evenly across all 2 travelers.')
   assert.ok(dinner.expenseId)
-  await expectDelivery(from, (payload) => payload.text === 'Added Dinner for $84.50, split evenly across all 2 travelers.')
+  await expectDelivery(from, (payload) => payload.text === 'Got it, Alex! Added Dinner for $84.50, split evenly across all 2 travelers.')
   await otherBudget.getByText('USD 126.50', { exact: true }).waitFor()
   await otherBudget.getByText('USD 423.50', { exact: true }).waitFor()
   await otherBudget.getByText('Alex: USD 725.50', { exact: true }).waitFor()
@@ -843,8 +847,8 @@ try {
     bPicker = bInfo.members[0].id
   const bReq = (act, data) => second.request.post(bBase + act, { headers: bHeaders, data })
   for (const [status, reason] of [
-    [403, 'failed'],
-    [503, 'uncertain'],
+    [403, 'didn’t go through'],
+    [503, 'not sure that code arrived'],
   ]) {
     offset += 61000
     dmFailure = status
@@ -921,7 +925,7 @@ try {
     await (await post(C, id, text, sender, reply)).json()
   const dinnerMessage = 'Wanda, I covered $85.43 for dinner. Split it between me, Alex Reed, and Maya'
   const dinnerSplit = await splitPost(201, dinnerMessage)
-  assert.match(dinnerSplit.reply, /^Added dinner for \$85\.43, split between you, Alex Reed, and Maya\.$/)
+  assert.match(dinnerSplit.reply, /^Got it, Sam! Added dinner for \$85\.43, split between you, Alex Reed, and Maya\.$/)
   assert.ok(
     (await splitPost(202, 'Wanda, log $60 for the airport ride. Alex Reed and Maya are splitting it'))
       .expenseId,
@@ -1020,7 +1024,7 @@ try {
   )
   assert.equal((await splitBoard()).expenses.length, 2)
   const missingParticipant = await splitPost(205, 'Wanda, I paid USD 8 for cocoa. Split with Morgan')
-  assert.equal(missingParticipant.reply, 'I couldn’t find Morgan on the trip. Who should take that share?')
+  assert.equal(missingParticipant.reply, 'I don’t see Morgan on the trip. Who should take that share?')
   assert.equal((await splitBoard()).expenses.length, 2)
   await expectDelivery(from, (payload) => payload.text === missingParticipant.reply)
 
@@ -1068,7 +1072,7 @@ try {
     ])
   }
   const chosen = await splitPost(206, '1', payer, { id: choice.id, guid: choice.guid })
-  assert.equal(chosen.reply, 'Added tea for $0.04, all on Alex Reed’s share.')
+  assert.equal(chosen.reply, 'Got it, Sam! Added tea for $0.04, all on Alex Reed’s share.')
   assert.equal((await splitPost(206, '1', payer, { id: choice.id, guid: choice.guid })).duplicate, true)
   await row(sharePage, 'tea').getByText('Split details · 1 person').waitFor()
   await splitPost(207, 'Wanda, my budget is $600')
@@ -1081,12 +1085,12 @@ try {
   )
   assert.equal(
     (await splitPost(212, 'Wanda I paid USD $85.43 for breakfast')).reply,
-    'Added breakfast for $85.43, split evenly across all 4 travelers.',
+    'Got it, Sam! Added breakfast for $85.43, split evenly across all 4 travelers.',
   )
   await row(sharePage, 'breakfast').getByText('Split details · 4 people').waitFor()
   assert.equal((await splitPost(213, 'I paid $17 for lunch')).ignored, 'unsupported command')
   const cocoa = await splitPost(214, '@Wanda answer Maya')
-  assert.equal(cocoa.reply, 'Added cocoa for $8.00, all on Maya’s share.')
+  assert.equal(cocoa.reply, 'Got it, Sam! Added cocoa for $8.00, all on Maya’s share.')
   assert.deepEqual(
     (await splitBoard()).expenses.find((expense) => expense.id === cocoa.expenseId).splitAmong,
     [zeroSettleSenderId(bob)],

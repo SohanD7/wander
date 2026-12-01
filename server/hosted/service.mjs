@@ -10,7 +10,7 @@ import { verifyZeroSettleSignature, zeroSettleConfig } from '../zerosettle.mjs'
 import { providerMessageId, normalizeHandle, zeroSettleSenderId } from '../zerosettle-protocol.mjs'
 import { expectsWandaReply, hasLiteralWandaAddress, wandaCommandText } from '../wanda-command.mjs'
 import { interpretWanda } from '../wanda-language.mjs'
-import { claudeConfig } from '../wanda-claude.mjs'
+import { claudeConfig, interpretClaude } from '../wanda-claude.mjs'
 import { sendZeroSettleText } from '../zerosettle-ack.mjs'
 import { editCanvas } from './edits.mjs'
 import { database } from './database.mjs'
@@ -79,13 +79,27 @@ export async function startHosted(opts = {}) {
     settings,
     fetchImpl: opts.claudeFetch,
     logger: opts.claudeLogger ?? ((event) => console.info('wanda_interpreter', JSON.stringify(event))),
-    reserve: () =>
-      query(
-        `INSERT INTO wander_model_quota(day,requests) VALUES ((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date,1)
-        ON CONFLICT(day) DO UPDATE SET requests=wander_model_quota.requests+1
-        WHERE wander_model_quota.requests<$1 RETURNING requests`,
-        [settings.dailyCap],
-      ).length > 0,
+    // true when admitted; 'trip' when this trip used its soft daily share; 'daily' when all trips hit the cap.
+    reserve: (trip) => {
+      if (
+        trip &&
+        !query(
+          `INSERT INTO wander_model_trip_quota(day,trip,requests) VALUES ((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date,$1,1)
+          ON CONFLICT(day,trip) DO UPDATE SET requests=wander_model_trip_quota.requests+1
+          WHERE wander_model_trip_quota.requests<$2 RETURNING requests`,
+          [String(trip), settings.tripDailyCap],
+        ).length
+      )
+        return 'trip'
+      return (
+        query(
+          `INSERT INTO wander_model_quota(day,requests) VALUES ((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date,1)
+          ON CONFLICT(day) DO UPDATE SET requests=wander_model_quota.requests+1
+          WHERE wander_model_quota.requests<$1 RETURNING requests`,
+          [settings.dailyCap],
+        ).length > 0 || 'daily'
+      )
+    },
   }
   const engines = new Map(),
     channels = new Map()
@@ -728,6 +742,15 @@ export async function startHosted(opts = {}) {
   )
   // Cold starts accept HTTP immediately. Startup, subsequent ingress and verified visits all wake durable work.
   void resumeWork().catch(() => {})
+  // The provider compiles each new structured-output schema on first use (measured 15–50s), which would
+  // make the first chat request after a deploy time out. Warm it once in the background, with synthetic
+  // text only. Skipped when a test supplies its own model fetch.
+  if (settings.enabled && !opts.claudeFetch && env.WANDA_CLAUDE_WARMUP !== '0') {
+    const started = Date.now()
+    void interpretClaude({ ...settings, timeout: 120000 }, { senderId: 'warmup', text: 'Wanda, what can you do?' }, { capabilities: [] })
+      .then((r) => claudeService.logger({ outcome: 'warmup', category: r.category, latency_ms: Date.now() - started }))
+      .catch(() => {})
+  }
   return {
     port: server.address().port,
     close: async () => {

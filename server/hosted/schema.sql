@@ -40,3 +40,8 @@ CREATE TABLE IF NOT EXISTS wander_guest_session (
  created bigint NOT NULL, expires bigint NOT NULL
 );
 CREATE INDEX IF NOT EXISTS wander_guest_rate ON wander_guest_session(trip,created);
+
+-- Soft per-trip share of the daily model budget (WANDA_CLAUDE_TRIP_DAILY_CAP).
+CREATE TABLE IF NOT EXISTS wander_model_trip_quota (
+ day date NOT NULL, trip text NOT NULL, requests integer NOT NULL, PRIMARY KEY(day,trip)
+);

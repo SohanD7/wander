@@ -7,9 +7,9 @@ import { parseWandaPoll } from './zerosettle-polls.mjs'
 import { tripMoney } from './zerosettle-budget.mjs'
 import { CURRENCY_PRECISION } from '../src/collab/pilot-budget.mjs'
 import { modelText } from './wanda-claude.mjs'
-import { FEATURE_OFF, TRY_THIS } from './wanda-voice.mjs'
+import { FEATURE_OFF, OVERLOADED, RESTING, TRY_THIS } from './wanda-voice.mjs'
 import { expenseSubject } from './wanda-replies.mjs'
-import { buildItinerary, itineraryRequest } from './wanda-itinerary.mjs'
+import { buildItinerary, itineraryRequest, planningDetails, planningQuestion } from './wanda-itinerary.mjs'
 
 const moneyKinds = ['expense', 'personal_budget', 'group_target', 'hypothetical', 'correct']
 const budgetKinds = [
@@ -50,6 +50,7 @@ function clarify(reason, title, original, draft) {
     details: 'What details should I use for the trip?',
     itinerary_destination: 'Where are you headed? Just reply with the city or area.',
     itinerary_days: 'I plan up to three days at a time. Which days should we start with?',
+    itinerary_preference: 'What’s the group into? Food, museums, outdoors, something else?',
   }[reason]
 }
 const noQuotes = (text) => text.replace(/^\s*>.*$/gm, '').replace(/“[^”]*”|"[^"]*"/g, '')
@@ -88,10 +89,23 @@ export function capabilities(config) {
   ]
 }
 
-export function modelFailure(context, pending, config, planning) {
+// Outages and limits get an honest "busy" reply; everything else asks for what's actually missing.
+const BOTH = 'Happy to do both! Send the board update as its own message and I’ll handle it right after.'
+const BUSY = new Set(['timeout', 'provider_error', 'rate_limited', 'network'])
+const TRIP_RESTING = 'You all have kept me busy today! I’m taking a breather on this trip until tomorrow. Exact commands still work, so send @Wanda help to see them.'
+
+export function modelFailure(context, pending, config, failure = {}) {
+  const { planning, category, capScope, rejected, original, itineraryContext } = failure
   const text = wandaConversationText(context.text)
-  if (planning)
-    return reply('I’m having trouble putting that plan together. Tell me the city and how many days (up to 3) and I’ll try again.')
+  if (category === 'shutdown') return null
+  if (category === 'daily_cap_or_quota_unavailable') return reply(capScope === 'trip' ? TRIP_RESTING : RESTING)
+  if (BUSY.has(category)) return reply(OVERLOADED)
+  if (planning) {
+    // The model's answer was unusable even after one repair: ask for the single most useful detail.
+    const details = planningDetails(original ?? text, rejected, itineraryContext)
+    const { reason, question } = planningQuestion(details)
+    return reply(question, { type: 'model', reason, draft: 'itinerary', original: original ?? modelText(text) })
+  }
   // Failure help is intentionally narrower than the set of messages sent to the model.
   if (
     config.budgets &&
@@ -147,6 +161,11 @@ function moneyEvidence(doc, decision, text, pending, previousCurrency) {
   return { amount, ...value, symbol }
 }
 
+// A clarifying question Claude wrote in Wanda's voice, used when it's safe to show as-is.
+const friendlyQuestion = (q) =>
+  typeof q === 'string' && singleLine(q) && [...q].length <= 220 && /\?\s*$/.test(q) &&
+  !/https?:|www\.|@\w|\d{4,}|\b(?:invalid|you must|wrong)\b/i.test(q) && !/\p{Extended_Pictographic}/u.test(q)
+
 export function decisionRoute({ decision, context, doc, config, language, pending, reference, planning, itineraryContext }) {
   const { kind, reason, title, newTitle, items = [], split } = decision
   const text = (pending?.answer ?? wandaConversationText(context.text)).trim()
@@ -155,24 +174,32 @@ export function decisionRoute({ decision, context, doc, config, language, pendin
     return guidance ? reply(guidance) : null
   }
   const original = modelText([pending?.prompt.original, text].filter(Boolean).join('\n'))
-  const ask = (reason, draft) => reply(clarify(reason, title, original, draft), { type: 'model', reason, original, draft })
-  const planningQuestion = reason === 'itinerary_destination' || reason === 'itinerary_days'
-  if (planning || itineraryRequest(text)) {
+  // Prefer Claude's own question (friendlier, specific) for clarifications; fall back to our templates.
+  const ask = (reason, draft) =>
+    reply(
+      kind === 'clarify' && reason === decision.reason && friendlyQuestion(decision.question)
+        ? decision.question.trim()
+        : clarify(reason, title, original, draft),
+      { type: 'model', reason, original, draft },
+    )
+  const isPlanningQuestion = /^itinerary_/.test(reason ?? '')
+  if (planning) {
     if (kind === 'itinerary') {
       const proposed = buildItinerary(decision, original, itineraryContext)
-      return proposed
-        ? { feature: 'clarify', parsed: proposed }
-        : ask('itinerary_destination', 'itinerary')
+      if (!proposed.problem) return { feature: 'clarify', parsed: proposed }
+      // Still unusable after the repair retry: ask for what's actually missing.
+      const { reason: missing, question } = planningQuestion(planningDetails(original, decision, itineraryContext))
+      return reply(question, { type: 'model', reason: missing, original, draft: 'itinerary' })
     }
-    if (kind === 'clarify' && planningQuestion) return ask(reason, 'itinerary')
+    if (kind === 'clarify' && isPlanningQuestion) return ask(reason, 'itinerary')
     if (kind === 'unsupported') return reply('I can sketch out an itinerary right here. Bookings are outside what I can do, but I can save links to the board.')
     if (kind === 'none') return null
     if (kind === 'clarify' && reason === 'multiple') return ask(reason)
-    if (modelWrites(kind)) return reply('Happy to do both! Send the board update as its own message and I’ll handle it right after.')
+    if (modelWrites(kind)) return reply(BOTH)
     return reply('I can tweak the plan however you like. What should change?')
-  } else if (kind === 'itinerary' || (kind === 'clarify' && planningQuestion)) {
-    return null
   }
+  // Safety net, not a gate: a write mixed into a planning-sounding message is never applied silently.
+  if (modelWrites(kind) && itineraryRequest(text)) return reply(BOTH)
   const feature = budgetKinds.includes(kind)
     ? 'budgets'
     : kind.startsWith('list_')
@@ -219,10 +246,8 @@ export function decisionRoute({ decision, context, doc, config, language, pendin
   }
   if (kind === 'poll') {
     if (![decision.question, ...items].every(singleLine)) return ask('details')
-    const deadline = typeof decision.deadline === 'string' && singleLine(decision.deadline) && decision.deadline.trim()
-    const poll = parseWandaPoll(
-      '@Wanda poll ' + [decision.question, ...items, ...(deadline ? ['reply by ' + deadline] : [])].join(' | '),
-    )
+    // A stated deadline arrives as a trailing "reply by …" item, which parseWandaPoll splits off.
+    const poll = parseWandaPoll('@Wanda poll ' + [decision.question, ...items].join(' | '))
     return { feature: 'poll', parsed: poll }
   }
   if (kind === 'list_rename' || kind === 'poll_rename') {

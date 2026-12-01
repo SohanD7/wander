@@ -2,7 +2,7 @@ import { OVERLOADED } from './wanda-voice.mjs'
 import { interpretClaude, modelText, requestIdentity } from './wanda-claude.mjs'
 import { capabilities, decisionRoute, modelFailure, modelWrites } from './wanda-model-actions.mjs'
 import { expectsWandaReply, hasLiteralWandaAddress, wandaCommandText, wandaConversationText, WANDA_TRIP_ONLY } from './wanda-command.mjs'
-import { blockedModelRequest, itineraryFollowUp, itineraryRequest } from './wanda-itinerary.mjs'
+import { blockedModelRequest, buildItinerary, itineraryRequest } from './wanda-itinerary.mjs'
 import { CURRENCY_PRECISION, tripFinances } from '../src/collab/pilot-budget.mjs'
 import { compileImport, importLimit, itineraryImportText, previewImport } from './wanda-plan-import.mjs'
 
@@ -65,8 +65,11 @@ export function createWandaModel({ config, language, persistNow, service }) {
     const source = importPrompt ? importPrompt.source ?? text : normalImport
     const importing = source !== null
     const currencyAnswer = importPrompt?.source ? text.replace(/[.!?]$/, '').trim().toUpperCase() : undefined
-    const itineraryContext = language.itineraryFor(context, reference, explicit && itineraryFollowUp(text))
-    if (reference?.outcome?.itinerary && !itineraryContext) {
+    // A reply to Wanda's own plan is a strong signal; for any other addressed message the most recent plan
+    // is offered to the model as context, and the model decides whether the message is about it.
+    const repliedItinerary = language.itineraryFor(context, reference, false)
+    const itineraryContext = repliedItinerary ?? (explicit ? language.itineraryFor(context, reference, true) : null)
+    if (reference?.outcome?.itinerary && !repliedItinerary) {
       return replyExpected ? dispatch(null) : { status: 200, body: { ok: true, ignored: 'unavailable itinerary context' } }
     }
     if (reference?.outcome?.asked && !pending) {
@@ -94,7 +97,7 @@ export function createWandaModel({ config, language, persistNow, service }) {
       } })
     }
     if (currencyAnswer && !Object.hasOwn(CURRENCY_PRECISION, currencyAnswer)) {
-      return dispatch({ feature: 'clarify', parsed: { reply: 'Reply with the currency code for the estimates, such as USD or EUR.' } })
+      return dispatch({ feature: 'clarify', parsed: { reply: 'Which currency are the estimates in? A code like USD or EUR works.' } })
     }
     if (importing ? source.length > importLimit : (pending?.answer ?? context.text).length > 1800) {
       return dispatch({
@@ -114,14 +117,21 @@ export function createWandaModel({ config, language, persistNow, service }) {
       return { status: 503, body: { error: 'could not persist; retry the same message' } }
     }
 
-    let admitted = false
-    try {
-      admitted = reserve()
-    } catch {
-      /* Exact commands remain available when quota storage is unavailable. */
+    // Each model call (including a single repair retry) reserves one unit of the daily budget.
+    const admit = () => {
+      try {
+        return reserve(config.tripId)
+      } catch {
+        return false /* Exact commands remain available when quota storage is unavailable. */
+      }
     }
+    const admission = admit()
+    const admitted = admission === true
     const input = pending ? { ...context, text: pending.answer } : context
-    const planning = Boolean(itineraryContext || pending?.prompt.draft === 'itinerary' || itineraryRequest(text))
+    // Planning that blocks board writes comes only from strong signals; the model can still choose an
+    // itinerary for any natural phrasing (see decisionRoute).
+    const planningLocked = Boolean(repliedItinerary || pending?.prompt.draft === 'itinerary')
+    const original = modelText([pending?.prompt.original, text].filter(Boolean).join('\n'))
     const meta = {
       capabilities: capabilities(config),
       ...(importing ? { importSource: source } : {}),
@@ -150,11 +160,40 @@ export function createWandaModel({ config, language, persistNow, service }) {
 
     // The signature, membership, receipt and quota are checked before accepting. A provider
     // response can take longer than its webhook deadline. No transaction remains open here.
+    // On unusable output, retry once with a short repair note describing the validation problem.
+    const repairable = (result) =>
+      importing
+        ? null
+        : result.category === 'invalid_output'
+          ? result.problem ?? 'the answer did not match the schema'
+          : result.decision?.kind === 'itinerary'
+            ? buildItinerary(result.decision, original, itineraryContext).problem ?? null
+            : null
     const interpret = admitted
-      ? interpretClaude(settings, input, meta, fetchImpl, stop.signal)
-      : Promise.resolve({ category: 'daily_cap_or_quota_unavailable', latencyMs: 0 })
+      ? interpretClaude(settings, input, meta, fetchImpl, stop.signal).then(async (first) => {
+          const problem = repairable(first)
+          if (!problem || stop.signal.aborted || admit() !== true) return { ...first, repairProblem: problem }
+          const second = await interpretClaude(settings, input, { ...meta, repair: problem }, fetchImpl, stop.signal)
+          return {
+            ...second,
+            repaired: true,
+            repairProblem: repairable(second),
+            rejected: second.rejected ?? first.rejected ?? first.decision,
+            latencyMs: first.latencyMs + second.latencyMs,
+          }
+        })
+      : Promise.resolve({
+          category: 'daily_cap_or_quota_unavailable',
+          capScope: admission === 'trip' ? 'trip' : 'daily',
+          latencyMs: 0,
+        })
     void interpret
       .then(async (result) => {
+        const planning = Boolean(
+          planningLocked ||
+            result.decision?.kind === 'itinerary' ||
+            (result.decision?.kind === 'clarify' && (result.decision.draft === 'itinerary' || /^itinerary_/.test(result.decision.reason ?? ''))),
+        )
         if (stop.signal.aborted || !language.usable(room)) return
         if (!planning && result.decision && modelWrites(result.decision.kind)) await config.refreshMembership?.()
         if (stop.signal.aborted || !language.usable(room)) return
@@ -164,14 +203,21 @@ export function createWandaModel({ config, language, persistNow, service }) {
           return
         }
         if (pending && !language.active(pending.id, context)) {
-          if (replyExpected) dispatch({ feature: 'clarify', parsed: { reply: 'That question expired. Send your request again.' } })
+          if (replyExpected) dispatch({ feature: 'clarify', parsed: { reply: 'That question timed out on my end. Send your request again and we’ll pick it up.' } })
           return
         }
         const route = importing
           ? importRoute(doc, result.decision, source, currencyAnswer, config)
           : result.decision
           ? decisionRoute({ decision: result.decision, context, doc, config, language, pending, reference, planning, itineraryContext })
-          : modelFailure(context, pending, config, planning)
+          : modelFailure(context, pending, config, {
+              planning: planning || itineraryRequest(text) || result.rejected?.kind === 'itinerary',
+              category: result.category,
+              capScope: result.capScope,
+              rejected: result.rejected,
+              original,
+              itineraryContext,
+            })
         // Keep the original clarification open if inference failed or did not understand the answer.
         const applied = dispatch(
           route && pending && result.decision && (!planning || importing || route.parsed?.itinerary || route.parsed?.prompt)
@@ -187,6 +233,7 @@ export function createWandaModel({ config, language, persistNow, service }) {
           changed: !!applied.body?.changed,
           latency_ms: result.latencyMs,
           category: result.category,
+          ...(result.repaired ? { repaired: true, repair_ok: !result.repairProblem } : {}),
         })
       })
       .catch(() => {

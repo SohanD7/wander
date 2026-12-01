@@ -480,8 +480,9 @@ export function createWandaClarifications(options) {
   function itineraryFor(context, reference, useRecent) {
     const own = (receipt) => receipt?.senderId === context.senderId && receipt.outcome?.itinerary?.expiresAt > clock()
     const plan = (receipt) => {
-      const { destination, days, ideas } = receipt.outcome.itinerary
-      return { destination, days, ideas }
+      // Only the plan's shape goes back to the model: destination, day count and stop names it wrote.
+      const { destination, days, stops } = receipt.outcome.itinerary
+      return { destination, days, ...(Array.isArray(stops) ? { stops } : {}) }
     }
     if (context.replyTo) return own(reference) ? plan(reference) : null
     if (!useRecent) return null
