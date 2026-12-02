@@ -593,8 +593,7 @@ const BOARD_TOOLS: { tool: BoardTool; icon: IconName }[] = [
 ]
 const CHAT_TONE: Record<Exclude<ChatWho, 'wanda'>, Tone> = { maya: 'sunset', jordan: 'sea', priya: 'ink', sam: 'sun' }
 const CHAT_START_MS = PHONE_HOLD_MS + PHONE_MOVE_MS + 300 // the chat starts once the phone has settled
-const SPLIT_MS = 600 // board arriving (and the headline making room for its subtitle)
-const SUBTITLE_RISE = 59 // the subtitle's height + margin, so the headline starts exactly where it always sat
+const SPLIT_MS = 600 // board arriving
 const CHAT_EVENTS: { at: number; msg?: ChatMsg; board?: Partial<Board>; split?: boolean }[] = [
   { at: 0, msg: { id: 'm1', who: 'maya', text: '@wanda start a trip: pacific coast road trip' } },
   { at: 800, msg: { id: 'w1', who: 'wanda', card: 'trip' } },
@@ -822,8 +821,6 @@ function WandaBoard({ board, width }: { board: Board; width: number }) {
 function Vibes() {
   const card = useRef<HTMLElement>(null)
   const phone = useRef<HTMLDivElement>(null)
-  const words = useRef<HTMLDivElement>(null)
-  const subtitle = useRef<HTMLParagraphElement>(null)
   const boardEl = useRef<HTMLDivElement>(null)
   const [shown, setShown] = useState(0) // how many CHAT_EVENTS have happened
   const [stageW, setStageW] = useState(STAGE_MIN_W)
@@ -839,8 +836,8 @@ function Vibes() {
   useEffect(() => { phoneTo.current = layout.phone })
 
   useEffect(() => {
-    const el = card.current, ph = phone.current, bd = boardEl.current, txt = words.current, sub = subtitle.current
-    if (!el || !ph || !bd || !txt || !sub) return
+    const el = card.current, ph = phone.current, bd = boardEl.current
+    if (!el || !ph || !bd) return
     let running: Animation[] = []
     let timers: number[] = []
     const reset = () => {
@@ -852,8 +849,6 @@ function Vibes() {
     const split = () => {
       const t = { duration: SPLIT_MS, fill: 'forwards' as const, easing: 'cubic-bezier(.5,0,.25,1)' }
       running.push(bd.animate([{ opacity: 0, transform: 'translateX(80px)' }, { opacity: 1, transform: 'translateX(0)' }], t))
-      running.push(txt.animate([{ transform: `translateY(${SUBTITLE_RISE}px)` }, { transform: 'translateY(0)' }], t))
-      running.push(sub.animate([{ opacity: 0 }, { opacity: 1 }], { ...t, delay: SPLIT_MS / 3 }))
     }
     const play = () => {
       reset()
@@ -880,14 +875,10 @@ function Vibes() {
   return (
     <section ref={card} id="vibes" className={`${NAV_TARGET} overflow-hidden bg-ink text-sun`}>
       <FitWidth width={stageW} height={STAGE_H} className="w-full">
-        {/* once the board is up, the headline rises a little and the subtitle fades in under it */}
-        <div ref={words} className="absolute bottom-16" style={{ left: STAGE_MARGIN, transform: `translateY(${SUBTITLE_RISE}px)` }}>
+        <div className="absolute bottom-16" style={{ left: STAGE_MARGIN }}>
           <h2 className="text-[72px] whitespace-nowrap leading-[0.95] font-semibold tracking-[-0.03em]">
             Meet Wanda, your new<br />travel friend.
           </h2>
-          <p ref={subtitle} className="mt-5 text-[28px] leading-snug text-cream opacity-0">
-            Plan with Wanda in your group chat, then bring the trip into Wander.
-          </p>
         </div>
         <div ref={boardEl} aria-hidden inert className="absolute top-[60px] opacity-0" style={{ left: layout.board }}>
           <WandaBoard board={board} width={BOARD_W} />
