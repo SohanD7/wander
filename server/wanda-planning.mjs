@@ -41,6 +41,15 @@ export function gatherQuestion({ destination, days }) {
   ].join('\n')
 }
 
+export function planningPreferenceQuestions({ destination, days }) {
+  return [
+    destination + ' for ' + (days === 1 ? 'a day.' : days + ' days.'),
+    'What are one or two must-sees? Is the group more into food, museums, outdoors, or nightlife?',
+    'Would you rather keep the days relaxed or pack more in?',
+    'Anyone can reply with ideas, or say “create the draft” to skip these questions.',
+  ].join('\n')
+}
+
 /** Short acknowledgment for an idea: thanks by name, encourages others, offers to draft. */
 export function ideaAck(name, count, drafted = false) {
   const others = count > 1 ? 'Anyone else want to add something?' : 'Anyone else?'
@@ -135,8 +144,8 @@ export function addPlanningIdea(doc, { chatId, senderId, name, text, details, me
     ...session,
     startedWith: session.startedWith ?? session.askIds[0],
     ...(details ? {
-      original: details.destination + ' for ' + details.days + ' days\n' + session.original,
-    } : { ideas: [...session.ideas, { senderId, name, text }].slice(-MAX_IDEAS) }),
+      original: (details.destination + ' for ' + details.days + ' days\n' + session.original).slice(0, 600),
+    } : text ? { ideas: [...session.ideas, { senderId, name, text }].slice(-MAX_IDEAS) } : {}),
     askIds: [...session.askIds, messageId].slice(-MAX_ASK_IDS),
     expiresAt: now + PLANNING_TTL,
   }

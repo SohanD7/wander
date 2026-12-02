@@ -126,7 +126,7 @@ export function planningDetails(text, decision, previous) {
     ? decision.destination
     : null
   const match = /\b(?:to|in|visit(?:ing)?|around|explore|exploring)\s+((?:[A-Z][\p{L}’'.-]*)(?:\s+(?:[A-Z][\p{L}’'.-]*|of|de|la|el|del)){0,3})/u.exec(text)
-  const answered = text.split('\n').map(planningLocationAnswer).filter(Boolean).at(-1)
+  const answered = text.split('\n').map(planningLocationAnswer).find(Boolean)
   const destination = answered?.destination ?? fromModel ??
     (match && itineraryDestination(match[1]) ? match[1] : previous?.destination ?? null)
   const count = /\b(\d{1,2}|one|two|three|four|five|six|seven|a|an)[-\s]+(?:full\s+)?(day|night)s?\b/i.exec(text)

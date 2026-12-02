@@ -21,7 +21,7 @@ import {
   addPlanningIdea,
   addPlanningMessage,
   endPlanning,
-  gatherQuestion,
+  planningPreferenceQuestions,
   isPlanningStop,
   ideaAck,
   ideaText,
@@ -467,14 +467,18 @@ export function createWandaClarifications(options) {
         : 'I shared the draft in chat. Reply “Add this to Wander” to the draft and I’ll show what will go on the board.')
     }
     const locationAnswer = modelEnabled && planningLocationAnswer(phrasing.replace(/^answer\s+/i, ''))
-    if (session && !session.drafted && locationAnswer && (inSession || !context.replyTo)) {
+    if (session && locationAnswer && (inSession || !context.replyTo)) {
       const known = planningDetails(session.original)
-      if (!known.destination || !known.days) {
-        const details = { destination: known.destination ?? locationAnswer.destination, days: known.days ?? locationAnswer.days }
-        if (details.days > 3) return clarify(undefined, planningQuestion(details).question)
+      const cityKey = (destination) => destination?.toLowerCase().replace(/^(?:nyc|new york)$/, 'new york city')
+      const sameTrip = cityKey(known.destination) === cityKey(locationAnswer.destination) &&
+        known.days === locationAnswer.days
+      // A bare reply may fill missing details or repeat the current trip. An explicit reply
+      // to Wanda can also correct earlier details without being filed as a general idea.
+      if (sameTrip || inSession || addressed || (!session.drafted && (!known.destination || !known.days))) {
+        if (locationAnswer.days > 3) return clarify(undefined, planningQuestion(locationAnswer).question)
         return { feature: 'clarify', parsed: {
-          reply: gatherQuestion(details),
-          planningIdea: { chatId: context.chatId, details },
+          reply: planningPreferenceQuestions(locationAnswer),
+          planningIdea: { chatId: context.chatId, ...(sameTrip ? {} : { details: locationAnswer }) },
         } }
       }
     }
@@ -546,7 +550,7 @@ export function createWandaClarifications(options) {
     } else if (locationAnswer) {
       const active = [...pending].filter(([id, entry]) =>
         entry.senderId === context.senderId && entry.expiresAt > now && jobs.get(id)?.state === 'sent' &&
-        entry.prompt.type === 'model' && ['itinerary_destination', 'itinerary_days'].includes(entry.prompt.reason))
+        entry.prompt.type === 'model' && ['itinerary_destination', 'itinerary_days', 'itinerary_preference'].includes(entry.prompt.reason))
       if (active.length === 1) selected = active[0]
     } else if (modelEnabled && address) {
       const active = [...pending].filter(
@@ -586,12 +590,12 @@ export function createWandaClarifications(options) {
       if (importAction) return clarify(undefined, 'Reply right to my itinerary preview to confirm or cancel it.')
       if (entry.prompt.type === 'model') {
         if (!modelEnabled) return { ignore: true }
-        if (locationAnswer && ['itinerary_destination', 'itinerary_days'].includes(entry.prompt.reason)) {
+        if (locationAnswer && ['itinerary_destination', 'itinerary_days', 'itinerary_preference'].includes(entry.prompt.reason)) {
           if (locationAnswer.days > 3) return clarify(undefined, planningQuestion(locationAnswer).question)
           const { destination, days } = locationAnswer
           const original = destination + ' for ' + days + ' days\n' + entry.prompt.original
           return { feature: 'clarify', parsed: {
-            reply: gatherQuestion(locationAnswer),
+            reply: planningPreferenceQuestions(locationAnswer),
             planningStart: { chatId: context.chatId, startedBy: context.senderId, original },
           }, consumed: id }
         }
@@ -613,6 +617,14 @@ export function createWandaClarifications(options) {
       }
       // The handler deletes the answered prompt in the same transaction as its receipt and edits.
       return { ...resolve(doc, intent, context), consumed: id }
+    }
+    if (locationAnswer && addressed && !context.replyTo) {
+      if (locationAnswer.days > 3) return clarify(undefined, planningQuestion(locationAnswer).question)
+      const { destination, days } = locationAnswer
+      return { feature: 'clarify', parsed: {
+        reply: planningPreferenceQuestions(locationAnswer),
+        planningStart: { chatId: context.chatId, startedBy: context.senderId, original: destination + ' for ' + days + ' days' },
+      } }
     }
     if (request) return resolve(doc, request, context)
     if (allowFresh && context.text.length <= 4000 && hasLiteralWandaAddress(context.text)) {
