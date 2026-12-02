@@ -107,15 +107,30 @@ export function buildItinerary(decision, input, previous, { group = false } = {}
 }
 
 const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, a: 1, an: 1 }
+/** A self-contained reply to “where and for how long?” in a planning conversation. */
+export function planningLocationAnswer(text) {
+  const match = /^(.+?)\s+for\s+(\d{1,2}|one|two|three|four|five|six|seven|a|an)\s+(?:full\s+)?days?[.!]?$/iu.exec(text.trim())
+  if (!match) return null
+  const city = match[1].trim().replace(/^(?:we(?:['’]re| are) going to|i(?:['’]m| am) going to|going to|headed to)\s+/i, '')
+  const alias = /^nyc$/i.test(city)
+  const destination = alias ? 'New York City' : city
+  const days = Number(match[2]) || NUMBER_WORDS[match[2].toLowerCase()]
+  if (!days || !itineraryDestination(destination) ||
+      (!alias && !/^[\p{Lu}][\p{L}\p{M} ’',.-]*$/u.test(city))) return null
+  return { destination, days }
+}
+
 /** What we can tell about a planning request without the model: destination and day count. */
 export function planningDetails(text, decision, previous) {
   const fromModel = decision && itineraryDestination(decision.destination) && groundedIn(decision.destination, text)
     ? decision.destination
     : null
   const match = /\b(?:to|in|visit(?:ing)?|around|explore|exploring)\s+((?:[A-Z][\p{L}’'.-]*)(?:\s+(?:[A-Z][\p{L}’'.-]*|of|de|la|el|del)){0,3})/u.exec(text)
-  const destination = fromModel ?? (match && itineraryDestination(match[1]) ? match[1] : previous?.destination ?? null)
+  const answered = text.split('\n').map(planningLocationAnswer).filter(Boolean).at(-1)
+  const destination = answered?.destination ?? fromModel ??
+    (match && itineraryDestination(match[1]) ? match[1] : previous?.destination ?? null)
   const count = /\b(\d{1,2}|one|two|three|four|five|six|seven|a|an)[-\s]+(?:full\s+)?(day|night)s?\b/i.exec(text)
-  let days = Number.isInteger(decision?.days) ? decision.days : null
+  let days = answered?.days ?? (Number.isInteger(decision?.days) ? decision.days : null)
   if (!days && count) days = Number(count[1]) || NUMBER_WORDS[count[1].toLowerCase()] || null
   if (!days && /\bweekend\b/i.test(text)) days = 2
   if (!days && previous?.days) days = previous.days

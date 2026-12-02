@@ -1,3 +1,4 @@
+import { planningDetails, planningLocationAnswer, planningQuestion } from './wanda-itinerary.mjs'
 import { createGeocoder } from './pilot-geocoder.mjs'
 import { previewWidgetRemoval, resolveWidgetRemoval, widgetRemovalAnswer } from './wanda-widget-removal.mjs'
 import { createCommandFeature } from './pilot-command-feature.mjs'
@@ -20,6 +21,7 @@ import {
   addPlanningIdea,
   addPlanningMessage,
   endPlanning,
+  gatherQuestion,
   isPlanningStop,
   ideaAck,
   ideaText,
@@ -464,6 +466,18 @@ export function createWandaClarifications(options) {
         ? 'We’re still gathering ideas. Reply “create the draft” to see a plan here in chat.'
         : 'I shared the draft in chat. Reply “Add this to Wander” to the draft and I’ll show what will go on the board.')
     }
+    const locationAnswer = modelEnabled && planningLocationAnswer(phrasing.replace(/^answer\s+/i, ''))
+    if (session && !session.drafted && locationAnswer && (inSession || !context.replyTo)) {
+      const known = planningDetails(session.original)
+      if (!known.destination || !known.days) {
+        const details = { destination: known.destination ?? locationAnswer.destination, days: known.days ?? locationAnswer.days }
+        if (details.days > 3) return clarify(undefined, planningQuestion(details).question)
+        return { feature: 'clarify', parsed: {
+          reply: gatherQuestion(details),
+          planningIdea: { chatId: context.chatId, details },
+        } }
+      }
+    }
     if (session) {
       const stop = isPlanningStop(phrasing)
       if (inSession || addressedIdea || (!context.replyTo && addressed && (isDraftGo(phrasing) || stop))) {
@@ -529,6 +543,11 @@ export function createWandaClarifications(options) {
           },
         }
       selected = active[0]
+    } else if (locationAnswer) {
+      const active = [...pending].filter(([id, entry]) =>
+        entry.senderId === context.senderId && entry.expiresAt > now && jobs.get(id)?.state === 'sent' &&
+        entry.prompt.type === 'model' && ['itinerary_destination', 'itinerary_days'].includes(entry.prompt.reason))
+      if (active.length === 1) selected = active[0]
     } else if (modelEnabled && address) {
       const active = [...pending].filter(
         ([, entry]) =>
@@ -567,6 +586,15 @@ export function createWandaClarifications(options) {
       if (importAction) return clarify(undefined, 'Reply right to my itinerary preview to confirm or cancel it.')
       if (entry.prompt.type === 'model') {
         if (!modelEnabled) return { ignore: true }
+        if (locationAnswer && ['itinerary_destination', 'itinerary_days'].includes(entry.prompt.reason)) {
+          if (locationAnswer.days > 3) return clarify(undefined, planningQuestion(locationAnswer).question)
+          const { destination, days } = locationAnswer
+          const original = destination + ' for ' + days + ' days\n' + entry.prompt.original
+          return { feature: 'clarify', parsed: {
+            reply: gatherQuestion(locationAnswer),
+            planningStart: { chatId: context.chatId, startedBy: context.senderId, original },
+          }, consumed: id }
+        }
         const answer = wandaConversationText(context.text).trim().replace(/^answer\s+/i, '')
         if (/^(?:cancel|never mind|stop)[.!]?$/i.test(answer))
           return { ...resolve(doc, { kind: 'cancel' }, context), consumed: id }

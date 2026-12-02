@@ -128,13 +128,15 @@ export function startPlanning(doc, { chatId, startedBy, original, messageId }, n
 }
 
 /** Inside a transaction: record an idea and remember this message's Wanda reply as part of the session. */
-export function addPlanningIdea(doc, { chatId, senderId, name, text, messageId }, now = Date.now()) {
+export function addPlanningIdea(doc, { chatId, senderId, name, text, details, messageId }, now = Date.now()) {
   const session = planningSession(doc, chatId, now)
   if (!session) return null
   const next = {
     ...session,
     startedWith: session.startedWith ?? session.askIds[0],
-    ideas: [...session.ideas, { senderId, name, text }].slice(-MAX_IDEAS),
+    ...(details ? {
+      original: details.destination + ' for ' + details.days + ' days\n' + session.original,
+    } : { ideas: [...session.ideas, { senderId, name, text }].slice(-MAX_IDEAS) }),
     askIds: [...session.askIds, messageId].slice(-MAX_ASK_IDS),
     expiresAt: now + PLANNING_TTL,
   }
