@@ -115,8 +115,8 @@ function Welcome() {
   return (
     <LandingPage onStart={() => start()} onDestination={start} entry={
       <section id="hosted-trip-entry" aria-label="Open a Wander trip"
-        className="mt-8 grid w-full max-w-xl gap-4 rounded-card border border-ink/15 bg-cream p-5 text-left shadow-card">
-        <div className="flex flex-wrap gap-3">
+        className="mt-6 flex w-full flex-col items-center gap-4">
+        <div className="flex flex-wrap justify-center gap-3">
           <Button
             type="button"
             onClick={() => {
@@ -140,7 +140,7 @@ function Welcome() {
         {mode && (
           <form
             key={mode}
-            className="grid gap-3"
+            className="grid w-full max-w-md gap-3 text-left"
             onSubmit={async (event) => {
               event.preventDefault()
               const fields = new FormData(event.currentTarget)
