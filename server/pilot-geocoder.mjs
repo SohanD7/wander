@@ -16,6 +16,7 @@ export async function boundedJson(response, maxBytes = 65536) {
 export function createGeocoder({ config, room, persistNow, fetchImpl = fetch }) {
   const endpoint = new URL(config.geocoderUrl ?? 'https://photon.komoot.io/api')
   if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw Error('Geocoder requires an HTTPS endpoint without credentials, query or fragment')
+  const locality = (value) => typeof value === 'string' ? value.trim().slice(0, 100) : ''
   const interval = Math.max(1000, Math.min(60000, Number(config.geocoderIntervalMs) || 1100))
   const dailyLimit = Math.max(1, Math.min(100, Number(config.geocoderDailyLimit) || 50))
   return async (query, signal) => {
@@ -43,7 +44,7 @@ export function createGeocoder({ config, room, persistNow, fetchImpl = fetch }) 
       if (feature.geometry?.type !== 'Point' || typeof lon !== 'number' || typeof lat !== 'number' || !validLocation({ lat, lon }) || typeof p.name !== 'string') continue
       const label = [...new Set([p.name, p.housenumber, p.street, p.city, p.state, p.country].filter((v) => typeof v === 'string' && v.trim()))].join(', ').replace(/\s+/gu, ' ').slice(0, 240)
       const providerId = typeof p.osm_type === 'string' && /^[NWR]$/i.test(p.osm_type) && /^\d+$/.test(String(p.osm_id)) ? `osm:${p.osm_type.toUpperCase()}:${p.osm_id}` : `point:${lat},${lon}:${normalizePlaceName(label)}`
-      if (!seen.has(providerId)) { candidates.push({ label, name: p.name.trim().slice(0, 150), city: typeof p.city === 'string' ? p.city.trim().slice(0, 100) : '', lat, lon, provider: 'photon', providerId, attribution: OSM_ATTRIBUTION }); seen.add(providerId) }
+      if (!seen.has(providerId)) { candidates.push({ label, name: p.name.trim().slice(0, 150), city: locality(p.city), district: locality(p.district), county: locality(p.county), state: locality(p.state), lat, lon, provider: 'photon', providerId, attribution: OSM_ATTRIBUTION }); seen.add(providerId) }
     }
     const live = room(), liveCache = live.doc.getMap('pilotGeocoderCache')
     liveCache.set(key, { candidates, expiresAt: Date.now() + 7 * 86400000 })

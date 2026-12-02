@@ -171,6 +171,8 @@ async function model(url, init) {
   if (/budget .*trip/i.test(text)) return modelResponse(message('personal_budget', { amount: '700' }))
   if (/add sunscreen/i.test(text))
     return modelResponse(message('list_add', { title: 'Packing', items: ['Sunscreen'] }))
+  if (/add Central Park to the map/i.test(text))
+    return modelResponse(message('place', { title: 'Pike Place Market' }))
   if (/save a place/i.test(text)) return modelResponse(message('place', { title: 'Market' }))
   if (/trip link/i.test(text)) return modelResponse(message('board'))
   if (/save this link/i.test(text)) return modelResponse(message('link'))
@@ -531,6 +533,10 @@ try {
         .items.some((item) => item.text === 'Sunscreen'),
     )
     await run(24, 'Wanda, save a place for this https://maps.app.goo.gl/sample', /saved the map link/i)
+    const beforeWrongPlace = (await canvas()).cards.filter((card) => card.type === 'map')
+    await run(233, '@Wanda add Central Park to the map', /Which place should I look up/)
+    assert.deepEqual((await canvas()).cards.filter((card) => card.type === 'map'), beforeWrongPlace)
+
     await run(25, 'Wanda, send the trip link again.', /Here’s your trip board: /)
     await run(26, 'Wanda, save this link https://example.com/once', /Saved it to the trip board/)
     await post(26, 'Wanda, save this link https://example.com/once')
