@@ -409,13 +409,11 @@ try {
   assert.deepEqual(afterPlan.expenses, beforePlan.expenses)
   if (real) {
     await run(97, 'Could we keep it indoors?', /Monterey[\s\S]*(?:museum|indoor|aquarium|covered)/i, { reply: plan.id })
-    assert.deepEqual(
-      decisions.map((value) => value.kind),
-      ['expense', 'clarify', 'none', 'itinerary', 'itinerary'],
-    )
+    assert.deepEqual(decisions.slice(0, 3).map(({ kind }) => kind), ['expense', 'clarify', 'none'])
+    assert.ok(decisions.slice(3).filter(({ kind }) => kind === 'itinerary').length >= 3)
+    assert.ok(calls.length >= 6 && calls.length <= 9, 'one call per request plus bounded itinerary repairs')
     assert.equal(decisions[0].amount, '85.43')
     assert.equal(decisions[1].reason, 'trip_idea')
-    assert.equal(calls.length, 5)
     const interrupted = '@Wanda interrupted request'
     const beforeInterrupted = sends.length
     assert.equal((await (await post(223, interrupted)).json()).accepted, true)
