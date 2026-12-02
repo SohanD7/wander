@@ -15,6 +15,7 @@ import { Button } from '../../components/ui/Button'
 import { LockKeyhole, Check } from 'lucide-react'
 import { Icon } from '../../components/ui/Icon'
 import { Avatar } from '../../components/ui/Avatar'
+import { LandingPage } from '../landing/Landing'
 import { PlanView } from '../plan/Plan'
 import { BudgetView } from '../budget/Budget'
 import { PilotBudgetView, type BudgetCardData } from '../space/PilotBudgetBody'
@@ -104,10 +105,17 @@ function Welcome() {
   const [mode, setMode] = useState<'create' | 'join'>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [destination, setDestination] = useState('')
+  const start = (place = '') => {
+    setDestination(place)
+    setError('')
+    setMode('create')
+    document.getElementById('hosted-trip-entry')?.scrollIntoView({ block: 'nearest' })
+  }
   return (
-    <main className="claim-shell claim-home">
-      <section className="claim-panel">
-        <h1>Wander</h1>
+    <LandingPage onStart={() => start()} onDestination={start} entry={
+      <section id="hosted-trip-entry" aria-label="Open a Wander trip"
+        className="mt-8 grid w-full max-w-xl gap-4 rounded-card border border-ink/15 bg-cream p-5 text-left shadow-card">
         <div className="flex flex-wrap gap-3">
           <Button
             type="button"
@@ -170,7 +178,7 @@ function Welcome() {
               <>
                 <label>
                   Trip name
-                  <input className="claim-name" name="title" required maxLength={60} />
+                  <input className="claim-name" name="title" value={destination} onChange={(e) => setDestination(e.target.value)} required maxLength={60} />
                 </label>
                 <label>
                   Your name
@@ -190,7 +198,7 @@ function Welcome() {
         )}
         {error && <p role="alert">{error}</p>}
       </section>
-    </main>
+    } />
   )
 }
 function Claim() {
