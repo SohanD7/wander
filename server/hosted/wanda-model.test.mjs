@@ -180,7 +180,7 @@ describe('reproducing “New York for 3 days”', () => {
     expect(reply).toContain('• Statue of Liberty\n')
     expect(reply).not.toMatch(/9am|\$25|https?:|example\.com|Book at/i)
     const draftId = 7000 + sends.length
-    expect(await ask('is this on the board?', { handle: alice, replyTo: draftId })).toMatch(/shared the draft in chat.*@Wanda import itinerary/)
+    expect(await ask('is this on the board?', { handle: alice, replyTo: draftId })).toMatch(/shared the draft in chat.*Add this to Wander/)
     expect(await ask('@Wanda, did you put it on the board?', { handle: bob })).toMatch(/shared the draft in chat/)
     expect(await ask('Where do I see it?', { handle: bob, replyTo: draftId })).toMatch(/shared the draft in chat/)
     expect(await ask('What time does the museum close?', { handle: bob, replyTo: draftId })).toMatch(/don’t have an answer for that/)
@@ -192,6 +192,13 @@ describe('reproducing “New York for 3 days”', () => {
     await ask('yes', { replyTo: draftId })
     expect(modelCalls.at(-1).input.followUp.original).toContain('food market')
     expect(modelCalls.at(-1).input.followUp.original).not.toMatch(/is this on the board|Where do I see it|museum close/i)
+    const shortcut = await say('Add this to Wander', { handle: bob, replyTo: draftId })
+    expect(shortcut.text).toMatch(/itinerary overview note/)
+    expect(shortcut.text).toMatch(/Map: Central Park/)
+    const beforeImport = sends.length
+    expect(await ask('confirm', { handle: bob, replyTo: shortcut.id })).toMatch(/Importing the itinerary into Wander/)
+    await until(() => sends.slice(beforeImport + 1).some(({ text }) => /Added .*itinerary stops.*saved places.*overview note/.test(text ?? '')))
+    expect(await ask('Add this to Wander', { handle: bob, replyTo: draftId })).toMatch(/already on the board/)
     expect(await ask('@Wanda stop planning')).toMatch(/stop gathering trip ideas/)
   })
 })

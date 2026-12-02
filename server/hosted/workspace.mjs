@@ -106,12 +106,6 @@ export function workspaceEdit(doc, edit, identity) {
       })
       break
     }
-    case 'sample-plan': {
-      const day = addWorkspaceDay(doc, 'a day in Athens')
-      addWorkspaceStop(doc, day, { title: 'Acropolis walk', time: '9:00a', sub: 'Athens', icon: 'camera' })
-      addWorkspaceStop(doc, day, { title: 'Lunch in Plaka', time: '12:00p', sub: 'Athens', icon: 'food' })
-      break
-    }
     case 'add-expense':
     case 'edit-expense': {
       const existing = edit.action === 'edit-expense' ? expenses.get(edit.id) : null

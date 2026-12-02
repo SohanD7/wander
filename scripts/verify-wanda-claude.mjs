@@ -51,6 +51,7 @@ const sends = [],
   calls = [],
   logs = [],
   decisions = []
+let interruptImportProgress = false
 let offset = 0,
   service,
   browser
@@ -64,6 +65,10 @@ async function provider(url, init) {
   const out = JSON.parse(init.body),
     id = 5000 + sends.length
   sends.push({ id, ...out })
+  if (interruptImportProgress && out.text?.includes('Importing the itinerary into Wander')) {
+    interruptImportProgress = false
+    await delay(60_000, undefined, { signal: init.signal })
+  }
   return Response.json({
     id,
     status: 'message_sent',
@@ -355,8 +360,11 @@ try {
     assert.equal((await (await post(110, '@Wanda turn this into our trip plan:\n' + proposal)).json()).duplicate, true)
     await post(111, 'confirm', { who: maya, reply: preview.id })
     assert.deepEqual((await canvas()).stops, before.stops)
+    const beforeImport = sends.length
     const confirmed = await (await post(112, 'confirm', { reply: preview.id })).json()
-    assert.equal(confirmed.changed, true)
+    assert.equal(confirmed.importing, true)
+    await sent(beforeImport, /Importing the itinerary into Wander/)
+    await sent(beforeImport + 1, /Added .*itinerary stops/)
     assert.equal((await (await post(112, 'confirm', { reply: preview.id })).json()).duplicate, true)
     const result = await canvas()
     assert.deepEqual(result.days.map(({ n }) => n), [1, 2])
@@ -581,9 +589,44 @@ try {
     const review = await run(116, 'USD', /USD 19\.95 \(per person\)/, { reply: currency.id })
     await service.close()
     service = await start()
-    assert.equal((await (await post(117, '@Wanda confirm itinerary')).json()).changed, true)
+    const estimateStart = sends.length
+    assert.equal((await (await post(117, '@Wanda confirm itinerary')).json()).importing, true)
+    await sent(estimateStart, /Importing the itinerary into Wander/)
+    await sent(estimateStart + 1, /Added 1 budget estimate/)
     assert.equal((await (await post(118, 'confirm', { reply: review.id })).json()).changed, undefined)
     assert.equal((await canvas()).budget.plannedCosts.filter(({ minor }) => minor === 1995).length, 1)
+    const freshDraft = await run(226, '@Wanda what can we do in Monterey for two days?', /Before I suggest anything/)
+    const newIdeaStart = sends.length
+    await post(227, 'We love seafood', { reply: freshDraft.id })
+    const newIdea = await sent(newIdeaStart, /added that to the trip ideas/)
+    const draft = await run(228, 'yes', /draft built from everyone’s ideas/, { reply: newIdea.id })
+    const beforeShortcut = await canvas()
+    const callsBeforeShortcut = calls.length
+    const previewStart = sends.length
+    await post(229, 'Add this to board', { who: maya, reply: draft.id })
+    const shortcut = await sent(previewStart, /what I’ll add[\s\S]*overview note/)
+    assert.deepEqual((await canvas()).stops, beforeShortcut.stops)
+    await post(230, 'confirm', { reply: shortcut.id })
+    assert.deepEqual((await canvas()).stops, beforeShortcut.stops)
+    const shortcutStart = sends.length
+    interruptImportProgress = true
+    const confirmDraft = () => post(231, 'confirm', { who: maya, reply: shortcut.id })
+    assert.equal((await (await confirmDraft()).json()).importing, true)
+    await sent(shortcutStart, /Importing the itinerary into Wander/)
+    assert.deepEqual((await canvas()).stops, beforeShortcut.stops)
+    await service.close()
+    service = await start()
+    await sent(shortcutStart + 1, /Added .*saved places.*overview note/)
+    assert.equal((await (await confirmDraft()).json()).duplicate, true)
+    assert.equal(sends.slice(shortcutStart).filter(({ text }) => /Importing the itinerary/.test(text ?? '')).length, 1)
+    await page.getByRole('link', { name: 'itinerary', exact: true }).click()
+    await page.getByText('Seafood and sea lions', { exact: true }).waitFor()
+    await page.getByRole('link', { name: 'trip space', exact: true }).click()
+    await page.locator('a[href*="Point%20Lobos%20State%20Natural%20Reserve"]').waitFor()
+    const imported = await canvas()
+    assert.ok(imported.cards.some((card) => card.type === 'note' && card.text.includes('Monterey · 2 days')))
+    assert.deepEqual(imported.expenses, beforeShortcut.expenses)
+    assert.equal(calls.length, callsBeforeShortcut)
     const beforeBulk = await canvas()
     assert.ok(beforeBulk.cards.length > 1)
     const beforeBulkReply = sends.length

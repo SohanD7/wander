@@ -19,7 +19,6 @@ import { PlanView } from '../plan/Plan'
 import { BudgetView } from '../budget/Budget'
 import { PilotBudgetView, type BudgetCardData } from '../space/PilotBudgetBody'
 import { amountText } from '../../collab/pilot-budget.mjs'
-import { PlanningPanel } from '../ai/PromptToTrip'
 import type { Expense } from '../../lib/settle'
 import type { Day, Stop, FeedItem, Member as TripMember } from '../../collab/types'
 import './claim.css'
@@ -458,7 +457,6 @@ function Claim() {
 }
 function Canvas() {
   const [tab, setTab] = useState(location.hash.slice(1))
-  const [planning, setPlanning] = useState(false)
   useEffect(() => {
     const changed = () => setTab(location.hash.slice(1))
     window.addEventListener('hashchange', changed)
@@ -623,15 +621,6 @@ function Canvas() {
           ) : (
             <TripSpaceSurface
               readOnly={guest ? GUEST_TIP : undefined}
-              onAi={() => setPlanning(true)}
-              extra={
-                <PlanningPanel
-                  open={planning}
-                  onOpenChange={setPlanning}
-                  append
-                  generate={() => mutate({ action: 'sample-plan' })}
-                />
-              }
               widgets={board.cards}
               actions={{
                 addWidget: (type) => void mutate({ action: 'create', type }),

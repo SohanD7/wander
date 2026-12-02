@@ -63,7 +63,7 @@ function PlanContent({days, stops}: {days: Day[]; stops: Stop[]}) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
         <h2 className="text-2xl font-semibold lowercase">no plan yet</h2>
-        <p className="text-ink/60">add a day, or head to the trip space and tap “plan it for me”.</p>
+        <p className="text-ink/60">Add your first day to start building the itinerary.</p>
         <Button onClick={() => actions.addDay()}>add day 1</Button>
       </div>
     )
@@ -117,7 +117,9 @@ function StopRow({ stop, floating }: { stop: Stop; floating?: boolean }) {
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sea text-cream"><Icon name={stop.icon} size={18} /></span>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-semibold lowercase">{stop.title}</div>
-        <div className="truncate text-xs text-ink/55">{stop.time} · {stop.sub}</div>
+        {(stop.time || stop.sub) && (
+          <div className="truncate text-xs text-ink/55">{[stop.time, stop.sub].filter(Boolean).join(' · ')}</div>
+        )}
       </div>
       {!floating && (
         <button onPointerDown={(e) => e.stopPropagation()} onClick={() => actions.removeStop(stop.id)} aria-label={`remove ${stop.title}`} className="rounded-full p-1 text-ink/35 hover:bg-ink/10 hover:text-ink sm:opacity-0 sm:group-hover:opacity-100">

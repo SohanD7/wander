@@ -89,7 +89,11 @@ export function boardView(doc, identity, { guest = false } = {}) {
           id: p.id,
           by: member(p.source?.senderId),
           label: p.label,
-          url: p.url && !parseMapLink(p.url).error ? p.url : null,
+          url: p.url && !parseMapLink(p.url).error
+            ? p.url
+            : p.source?.itineraryPlace && p.submittedName
+              ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.submittedName)
+              : null,
           point: validLocation(p.location) ? [p.location.lat, p.location.lon] : null,
         })),
       }
