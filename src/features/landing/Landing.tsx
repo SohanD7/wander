@@ -896,6 +896,11 @@ function Vibes() {
           <WandaPhone msgs={msgs} votes={board.votes} />
         </div>
       </FitWidth>
+      <p className="px-6 pb-10 text-center text-lg text-cream">
+        Add Wanda at{' '}
+        <a href="sms:+16192183598" className="font-semibold text-sun underline underline-offset-4">+1 (619) 218-3598</a>
+        {' '}to your iMessage group.
+      </p>
     </section>
   )
 }

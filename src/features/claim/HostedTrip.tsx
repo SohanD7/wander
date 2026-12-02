@@ -56,7 +56,7 @@ interface Card {
   reminderNames?: string[]
   usesPhoton?: boolean
   options?: { id: string; text: string; voters: string[]; mine: boolean }[]
-  items?: { id: string; text: string; done: boolean }[]
+  items?: { id: string; text: string; done: boolean; url?: string }[]
   places?: { id: string; by: string; label: string; url?: string; point?: number[] }[]
   x: number
   y: number
@@ -607,6 +607,8 @@ function Canvas() {
               stops={board.stops}
               actions={{
                 addDay: () => void mutate({ action: 'add-day' }),
+                renameDay: guest ? undefined : (day, value, previous) =>
+                  void mutate({ action: 'rename-day', day, value, previous }),
                 addStop: (day, stop) => void mutate({ action: 'add-stop', day, ...stop }),
                 removeStop: (id) => void mutate({ action: 'remove-stop', id }),
                 moveStop: (id, day, index) => void mutate({ action: 'move-stop', id, day, index }),
@@ -705,6 +707,13 @@ function Canvas() {
                             remove={remove}
                           >
                             {input}
+                            {i.url && (
+                              <a href={i.url} target="_blank" rel="noreferrer"
+                                aria-label={`Find booking information for ${i.text}`}
+                                className="shrink-0 text-xs font-medium underline underline-offset-2">
+                                Find tickets
+                              </a>
+                            )}
                           </CheckItem>
                         )
                       })}

@@ -9,7 +9,7 @@ export function checklistItems(doc, widget) {
     if (seen.has(id)) return []
     seen.add(id)
     const item = items.get(`${widget.id}|${id}`)
-    return item ? [{ id, text: item.text }] : []
+    return item ? [{ id, text: item.text, ...(item.url ? { url: item.url } : {}) }] : []
   })
 }
 export function ensureChecklist(doc, widget) {
@@ -22,7 +22,7 @@ export function ensureChecklist(doc, widget) {
         while (used.has(id) || (widget.items ?? []).some((other) => other?.id === id)) id += '_'
       }
       used.add(id)
-      return { id, text: typeof item === 'string' ? item : item?.text ?? '' }
+      return { id, text: typeof item === 'string' ? item : item?.text ?? '', ...(item?.url ? { url: item.url } : {}) }
     })
     for (const item of items) doc.getMap('checklistItems').set(`${widget.id}|${item.id}`, item)
     if (items.length) orderFor(doc, widget.id).push(items.map((item) => item.id))
@@ -39,7 +39,7 @@ export function appendChecklistItems(doc, widget, items) {
 export function editChecklistItem(doc, widget, id, text) {
   ensureChecklist(doc, widget)
   const items = doc.getMap('checklistItems'), key = `${widget.id}|${id}`
-  if (items.has(key)) items.set(key, { id, text })
+  if (items.has(key)) items.set(key, { ...items.get(key), text })
 }
 export function removeChecklistItem(doc, widget, id) {
   ensureChecklist(doc, widget)

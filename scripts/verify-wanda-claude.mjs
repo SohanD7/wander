@@ -35,6 +35,7 @@ const env = {
   ZEROSETTLE_LISTS: '1',
   ZEROSETTLE_BUDGETS: '1',
   ZEROSETTLE_PLACES: '1',
+  ZEROSETTLE_GEOCODER_ENABLED: '1',
   ZEROSETTLE_ACKNOWLEDGMENTS: '1',
   ZEROSETTLE_TESTER_NAMES: JSON.stringify({
     [sam]: 'Sam',
@@ -186,6 +187,14 @@ const start = () =>
     testDir: join(root, 'db'),
     fetch: provider,
     claudeFetch: model,
+    geocodeFetch: async (url) => {
+      const query = new URL(url).searchParams.get('q')
+      const matched = query === 'Monterey Bay Aquarium, Monterey'
+      return Response.json({ features: matched ? [{
+        geometry: { type: 'Point', coordinates: [-121.9018, 36.6181] },
+        properties: { name: 'Monterey Bay Aquarium', city: 'Monterey' },
+      }] : [] })
+    },
     claudeLogger: (event) => logs.push(event),
     host: '127.0.0.1',
     clock: () => Date.now() + offset,
@@ -623,6 +632,8 @@ try {
     await page.getByText('Seafood and sea lions', { exact: true }).waitFor()
     await page.getByRole('link', { name: 'trip space', exact: true }).click()
     await page.locator('a[href*="Point%20Lobos%20State%20Natural%20Reserve"]').waitFor()
+    await page.getByRole('link', { name: /Find booking information for.*Monterey Bay Aquarium/ }).waitFor()
+    await page.locator('a[href*="36.6181,-121.9018"]').waitFor()
     const imported = await canvas()
     assert.ok(imported.cards.some((card) => card.type === 'note' && card.text.includes('Monterey · 2 days')))
     assert.deepEqual(imported.expenses, beforeShortcut.expenses)

@@ -83,6 +83,13 @@ export function workspaceEdit(doc, edit, identity) {
     case 'add-day':
       addWorkspaceDay(doc)
       break
+    case 'rename-day': {
+      const day = days.get(edit.day)
+      if (!day || day.title !== edit.previous)
+        throw problem(409, 'That day title has changed. Try renaming it again.')
+      days.set(day.id, { ...day, title: fieldText(edit.value, 200) })
+      break
+    }
     case 'add-stop':
       addWorkspaceStop(doc, edit.day, edit)
       break
