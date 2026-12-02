@@ -381,8 +381,9 @@ export function createWandaClarifications(options) {
     if (session) {
       const phrasing = wandaConversationText(context.text)
       const inSession = context.replyTo && session.askIds.some((id) => matchesReply(jobs.get(id), context.replyTo))
-      const stop = isPlanningStop(phrasing) || /^stop planning|^end planning/i.test(phrasing)
-      if (inSession || (!context.replyTo && address && (isDraftGo(phrasing) || stop))) {
+      const stop = isPlanningStop(phrasing)
+      const addressedIdea = addressed && /^trip idea:\s*(.+)$/is.exec(phrasing)
+      if (inSession || addressedIdea || (!context.replyTo && addressed && (isDraftGo(phrasing) || stop))) {
         if (stop)
           return {
             feature: 'clarify',
@@ -391,12 +392,12 @@ export function createWandaClarifications(options) {
         if (isDraftGo(phrasing))
           return {
             pendingModel: {
-              id: planningSessionId(context.chatId),
+              id: planningSessionId(session),
               prompt: { type: 'model', draft: 'itinerary', reason: 'itinerary_draft', original: planningBrief(session) },
               answer: 'Yes, please create the draft itinerary now from everyone’s ideas.',
             },
           }
-        const text = ideaText(phrasing)
+        const text = ideaText(addressedIdea ? addressedIdea[1] : phrasing)
         if (!text) return { ignore: true }
         const name = memberName(doc, context.senderId)
         return {
@@ -512,8 +513,10 @@ export function createWandaClarifications(options) {
   function active(id, context) {
     const doc = feature.room()?.doc
     // A planning session is shared: anyone in the chat can ask for the draft while it's open.
-    if (typeof id === 'string' && id.startsWith('plan:'))
-      return !!doc && !!planningSession(doc, context.chatId, clock()) && id === planningSessionId(context.chatId)
+    if (doc && typeof id === 'string' && id.startsWith('plan:')) {
+      const session = planningSession(doc, context.chatId, clock())
+      return !!session && id === planningSessionId(session)
+    }
     const entry = doc?.getMap(promptMap).get(id)
     return entry?.senderId === context.senderId && entry.expiresAt > clock()
   }

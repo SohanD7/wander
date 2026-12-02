@@ -161,6 +161,8 @@ describe('reproducing “New York for 3 days”', () => {
     expect(first.text).toMatch(/^Got it! I’ve added that to the trip ideas\. Anyone else\? Or shall I create a draft itinerary\?$/)
     const second = await say('Something with a view, and not too packed', { handle: alice, replyTo: first.id })
     expect(second.text).toMatch(/Anyone else want to add something\? Or shall I create a draft itinerary\?$/)
+    const addressed = await ask('@Wanda trip idea: Broadway at night', { handle: bob })
+    expect(addressed).toMatch(/I’ve added that to the trip ideas/)
     expect(modelCalls).toHaveLength(0)
     // Anyone can say yes; everyone's ideas reach Claude as one brief.
     script = [() => respond(goodPlan)]
@@ -171,6 +173,7 @@ describe('reproducing “New York for 3 days”', () => {
     expect(followUp.original).toContain('New York for 3 days')
     expect(followUp.original).toContain('pizza and jazz clubs')
     expect(followUp.original).toContain('not too packed')
+    expect(followUp.original).toContain('Broadway at night')
     expect(reply).toContain('New York for three days, let’s do it!')
     expect(reply).toMatch(/Day 1\n• Central Park: Stroll the Mall and Bethesda Terrace/)
     // Hours, prices, booking links and URLs never reach the chat.

@@ -16,7 +16,7 @@ export const PLANNING_TTL = 2 * 60 * 60 * 1000
 const MAX_IDEAS = 12
 const MAX_IDEA_CHARS = 200
 const MAX_ASK_IDS = 40
-export const planningSessionId = (chatId) => 'plan:' + chatId
+export const planningSessionId = (session) => 'plan:' + (session.startedWith ?? session.askIds[0])
 
 /** The open session for this chat, or null. */
 export function planningSession(doc, chatId, now = Date.now()) {
@@ -105,6 +105,7 @@ export function startPlanning(doc, { chatId, startedBy, original, messageId }, n
   doc.getMap(PLANNING_MAP).set(chatId, {
     chatId,
     startedBy,
+    startedWith: messageId,
     original: String(original ?? '').slice(0, 600),
     ideas: [],
     askIds: [messageId],
@@ -118,6 +119,7 @@ export function addPlanningIdea(doc, { chatId, senderId, name, text, messageId }
   if (!session) return null
   const next = {
     ...session,
+    startedWith: session.startedWith ?? session.askIds[0],
     ideas: [...session.ideas, { senderId, name, text }].slice(-MAX_IDEAS),
     askIds: [...session.askIds, messageId].slice(-MAX_ASK_IDS),
     expiresAt: now + PLANNING_TTL,
@@ -132,6 +134,7 @@ export function addPlanningMessage(doc, chatId, messageId, now = Date.now()) {
   if (!session || session.askIds.includes(messageId)) return
   doc.getMap(PLANNING_MAP).set(chatId, {
     ...session,
+    startedWith: session.startedWith ?? session.askIds[0],
     drafted: true,
     askIds: [...session.askIds, messageId].slice(-MAX_ASK_IDS),
     expiresAt: now + PLANNING_TTL,
