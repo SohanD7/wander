@@ -69,7 +69,8 @@ export function createWandaModel({ config, language, persistNow, service }) {
     // is offered to the model as context, and the model decides whether the message is about it.
     const repliedItinerary = language.itineraryFor(context, reference, false)
     const itineraryContext = repliedItinerary ?? (explicit ? language.itineraryFor(context, reference, true) : null)
-    if (reference?.outcome?.itinerary && !repliedItinerary) {
+    const groupDraft = pending?.prompt.reason === 'itinerary_draft'
+    if (reference?.outcome?.itinerary && !repliedItinerary && !groupDraft) {
       return replyExpected ? dispatch(null) : { status: 200, body: { ok: true, ignored: 'unavailable itinerary context' } }
     }
     if (reference?.outcome?.asked && !pending) {

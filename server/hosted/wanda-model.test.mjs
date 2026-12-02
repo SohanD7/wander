@@ -179,9 +179,19 @@ describe('reproducing “New York for 3 days”', () => {
     // Hours, prices, booking links and URLs never reach the chat.
     expect(reply).toContain('• Statue of Liberty\n')
     expect(reply).not.toMatch(/9am|\$25|https?:|example\.com|Book at/i)
-    // A reply to the draft adds another idea and offers to update it.
-    const more = await ask('Can we fit in a food market?', { handle: alice, replyTo: 7000 + sends.length })
+    const draftId = 7000 + sends.length
+    expect(await ask('is this on the board?', { handle: alice, replyTo: draftId })).toMatch(/shared the draft in chat.*@Wanda import itinerary/)
+    expect(await ask('@Wanda, did you put it on the board?', { handle: bob })).toMatch(/shared the draft in chat/)
+    expect(await ask('Where do I see it?', { handle: bob, replyTo: draftId })).toMatch(/shared the draft in chat/)
+    expect(await ask('What time does the museum close?', { handle: bob, replyTo: draftId })).toMatch(/don’t have an answer for that/)
+    expect(modelCalls).toHaveLength(1)
+    // A reply to the draft still adds another idea and offers to update it.
+    const more = await ask('Can we fit in a food market?', { handle: alice, replyTo: draftId })
     expect(more).toMatch(/Or shall I update the draft itinerary\?$/)
+    script = [() => respond(goodPlan)]
+    await ask('yes', { replyTo: draftId })
+    expect(modelCalls.at(-1).input.followUp.original).toContain('food market')
+    expect(modelCalls.at(-1).input.followUp.original).not.toMatch(/is this on the board|Where do I see it|museum close/i)
     expect(await ask('@Wanda stop planning')).toMatch(/stop gathering trip ideas/)
   })
 })

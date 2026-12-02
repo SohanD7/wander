@@ -25,6 +25,8 @@ import {
   isDraftGo,
   memberName,
   planningBrief,
+  planningBoardQuestion,
+  planningInformationQuestion,
   planningSession,
   planningSessionId,
   startPlanning,
@@ -378,11 +380,18 @@ export function createWandaClarifications(options) {
     const removalAnswer = widgetRemovalAnswer(wandaConversationText(context.text))
     // An open group-planning session takes replies from anyone in the chat, not just the requester.
     const session = modelEnabled ? planningSession(doc, context.chatId, now) : null
+    const phrasing = wandaConversationText(context.text)
+    const inSession = context.replyTo && session?.askIds.some((id) => matchesReply(jobs.get(id), context.replyTo))
+    const repliedToDraft = context.replyTo && reference(context)?.outcome?.itinerary
+    const addressedIdea = addressed && /^trip idea:\s*(.+)$/is.exec(phrasing)
+    if (!addressedIdea && (inSession || repliedToDraft || (session && addressed && !context.replyTo)) &&
+        planningBoardQuestion(phrasing)) {
+      return clarify(undefined, session && !session.drafted && !repliedToDraft
+        ? 'We’re still gathering ideas. Reply “create the draft” to see a plan here in chat.'
+        : 'I shared the draft in chat. To add it to the Wander board, copy the draft into a message starting with @Wanda import itinerary, then confirm the preview.')
+    }
     if (session) {
-      const phrasing = wandaConversationText(context.text)
-      const inSession = context.replyTo && session.askIds.some((id) => matchesReply(jobs.get(id), context.replyTo))
       const stop = isPlanningStop(phrasing)
-      const addressedIdea = addressed && /^trip idea:\s*(.+)$/is.exec(phrasing)
       if (inSession || addressedIdea || (!context.replyTo && addressed && (isDraftGo(phrasing) || stop))) {
         if (stop)
           return {
@@ -397,6 +406,8 @@ export function createWandaClarifications(options) {
               answer: 'Yes, please create the draft itinerary now from everyone’s ideas.',
             },
           }
+        if (!addressedIdea && planningInformationQuestion(phrasing))
+          return clarify(undefined, 'I don’t have an answer for that from the draft. If you want to add a suggestion, send it after “@Wanda trip idea:”.')
         const text = ideaText(addressedIdea ? addressedIdea[1] : phrasing)
         if (!text) return { ignore: true }
         const name = memberName(doc, context.senderId)
