@@ -77,6 +77,20 @@ export function endPlanning(doc, chatId) {
   doc.getMap(PLANNING_MAP).delete(chatId)
 }
 
+export function planningBoardQuestion(text) {
+  const destination = /\b(?:board(?!\s+games?\b)|canvas|wander|itinerary tab)\b/i
+  const asksStatus = /^(?:is|are|was|were|has|have|did|can i|can we|where|how (?:do|can|would)|does|will|what)\b/i
+  const asksToSave = /^(?:(?:can|could|would|will) (?:you|we)\s+|please\s+)?(?:add|save|put|post)\b/i
+  const asksToFindDraft = /^where (?:do|can) (?:i|we) (?:see|find|view|open) (?:it|that|this|the (?:draft|plan|itinerary))[.!?]*$/i
+  return asksToFindDraft.test(text) || (destination.test(text) && (asksStatus.test(text) || asksToSave.test(text)))
+}
+
+export function planningInformationQuestion(text) {
+  // Keep suggestions like “Can we fit in a food market?” available as replies.
+  return /^(?:what|where|when|why|who|which|how (?:much|many|long|far|do|does|can|should|is|are)|is|are|was|were|has|have|did|does|do|could you (?:tell|explain|check)|can (?:you|we|i) (?:see|check|tell|find|view|open|explain))\b/i.test(text) &&
+    !/^(?:what (?:about|if)|how about)\b/i.test(text)
+}
+
 /** Clean, bounded idea text (no control characters). */
 export function ideaText(text) {
   const clean = String(text ?? '')
