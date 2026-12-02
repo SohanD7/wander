@@ -771,7 +771,6 @@ function activityText(action) {
     resize: 'resized a card',
     'add-expense': 'added an expense',
     'remove-expense': 'removed an expense',
-    'sample-plan': 'added a sample itinerary',
     'rename-trip': 'renamed the trip',
     'add-day': 'added a day',
     'add-stop': 'added a stop',

@@ -96,7 +96,12 @@ export function buildItinerary(decision, input, previous, { group = false } = {}
   ].join('\n')
   if ([...reply].length > LIMITS.reply) return { problem: 'the plan is too long; use shorter notes or fewer stops' }
   return {
-    itinerary: { destination, days, stops: byDay.map((stops) => stops.map((stop) => stop.name)) },
+    itinerary: {
+      destination,
+      days,
+      stops: byDay.map((stops) => stops.map((stop) => stop.name)),
+      notes: byDay.map((stops) => stops.map((stop) => stop.note ?? '')),
+    },
     reply,
   }
 }

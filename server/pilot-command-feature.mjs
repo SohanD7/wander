@@ -9,14 +9,14 @@ export function recoverFeatureDeliveries(doc) {
   for (const map of FEATURE_DELIVERIES) for (const [id, job] of doc.getMap(map)) if (job.state === 'sending') doc.getMap(map).set(id, { ...job, state: 'uncertain', reason: 'relay_restarted' })
   for (const [id, work] of doc.getMap('pilotPlaceLookups')) if (work.state === 'running') doc.getMap('pilotPlaceLookups').set(id, { ...work, state: 'pending' })
 }
-export function createCommandFeature({ config, enabled, mapName, commandName, roomForTrip, persistNow, fetchImpl, apply }) {
+export function createCommandFeature({ config, enabled, mapName, commandName, roomForTrip, persistNow, fetchImpl, apply, afterDelivery }) {
   if (!enabled) return null
   if (!config.apiKey) throw new Error(`${commandName} requires a server API key`)
   const room = () => roomForTrip(config.tripId)
   const usable = (r) => r && r.doc.getMap('meta').get('seeded') && !r.doc.getMap('meta').get('deleted')
-  const recordReply = (doc, id, reply) => {
+  const recordReply = (doc, id, reply, details) => {
     const jobs = doc.getMap(mapName)
-    if (!jobs.has(id)) jobs.set(id, { state: 'pending', chatId: config.chatId, reply, createdAt: Date.now() })
+    if (!jobs.has(id)) jobs.set(id, { state: 'pending', chatId: config.chatId, reply, createdAt: Date.now(), ...details })
   }
   const queue = createDeliveryQueue({
     enabled: true,
@@ -29,12 +29,17 @@ export function createCommandFeature({ config, enabled, mapName, commandName, ro
       if (!persistNow(r)) { jobs.set(id, job); return null }
       return job
     },
-    deliver: (job, signal) => sendZeroSettleText({ config, chatId: job.chatId, text: job.reply, signal, fetchImpl }),
+    deliver: (job, signal) => sendZeroSettleText({
+      config, chatId: job.chatId, text: job.reply,
+      signal: job.importWork ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : signal,
+      fetchImpl,
+    }),
     finish: (id, outcome) => {
       const r = room(); if (!usable(r)) return
       const jobs = r.doc.getMap(mapName), job = jobs.get(id)
       if (!job || !['sending', 'uncertain'].includes(job.state)) return
-      jobs.set(id, { ...job, ...outcome, finishedAt: Date.now() }); persistNow(r)
+      jobs.set(id, { ...job, ...outcome, finishedAt: Date.now() })
+      if (persistNow(r)) afterDelivery?.(r, id)
     },
   })
   function command(context, parsed, onApplied) {

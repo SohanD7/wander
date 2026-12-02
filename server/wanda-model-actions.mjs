@@ -216,7 +216,11 @@ export function decisionRoute({ decision, context, doc, config, language, pendin
       const proposed = buildItinerary(decision, original, itineraryContext, {
         group: pending?.prompt.reason === 'itinerary_draft',
       })
-      if (!proposed.problem) return { feature: 'clarify', parsed: proposed }
+      if (!proposed.problem) {
+        if (config.boardCommand)
+          proposed.reply += '\nReply “Add this to Wander” when you’re ready to preview what goes on the board.'
+        return { feature: 'clarify', parsed: proposed }
+      }
       // Still unusable after the repair retry: ask for what's actually missing.
       const { reason: missing, question } = planningQuestion(planningDetails(original, decision, itineraryContext))
       return reply(question, { type: 'model', reason: missing, original, draft: 'itinerary' })

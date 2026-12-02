@@ -14,7 +14,7 @@ import { listKey } from './zerosettle-lists.mjs'
 import { editCanvas } from './hosted/edits.mjs'
 import { checklistItems } from '../src/collab/checklists.mjs'
 import { tripMoney } from './zerosettle-budget.mjs'
-import { applyImport } from './wanda-plan-import.mjs'
+import { applyImport, draftImportPlan, previewImport } from './wanda-plan-import.mjs'
 import {
   addPlanningIdea,
   addPlanningMessage,
@@ -65,11 +65,46 @@ export function createWandaClarifications(options) {
   const { config } = options
   const clock = options.clock ?? Date.now
   if (!config?.naturalLanguage && !config?.boardCommand) return null
+  function finishImport(room, progressId) {
+    const { doc } = room
+    const jobs = doc.getMap(deliveryMap)
+    const job = jobs.get(progressId)
+    if (!job?.importWork || !['sent', 'failed', 'uncertain'].includes(job.state)) return
+    const { importWork: { draft, requester, name, messageId }, ...delivered } = job
+    const receipts = doc.getMap('pilotMessageReceipts')
+    doc.transact(() => {
+      const permitted = !config.authorizedSenderId || config.authorizedSenderId(requester)
+      const result = permitted
+        ? applyImport(doc, { senderId: requester, name }, draft)
+        : { changed: false, reply: 'I couldn’t finish the import because the requester no longer has trip access.' }
+      const outcome = result.revised ? { changed: false, reply: result.revised.reply } : result
+      if (result.revised?.prompt) {
+        doc.getMap(promptMap).set(messageId, { prompt: result.revised.prompt, senderId: requester, expiresAt: clock() + TTL })
+        outcome.asked = true
+      }
+      jobs.set(progressId, delivered)
+      receipts.set(messageId, { ...receipts.get(messageId), outcome })
+      feature.recordReply(doc, messageId, outcome.reply)
+      if (outcome.changed)
+        doc.getArray('feed').push([{ id: 'f_' + messageId, by: name, byId: requester, text: outcome.reply, ts: clock() }])
+    }, receiptName)
+    if (options.persistNow(room)) feature.resume()
+  }
+
+  function resume() {
+    const room = feature.room()
+    if (!feature.usable(room)) return
+    for (const [id, job] of room.doc.getMap(deliveryMap))
+      if (job.importWork && job.chatId === config.chatId) finishImport(room, id)
+    feature.resume()
+  }
+
   const feature = createCommandFeature({
     ...options,
     enabled: true,
     mapName: deliveryMap,
     commandName: receiptName,
+    afterDelivery: finishImport,
     apply(doc, context, { prompt, reply, rename, itinerary, planReview, removal, removalReview, planningStart, planningIdea, planningEnd }) {
       if (removalReview) return resolveWidgetRemoval(doc, context, removalReview)
       // Group planning: open a session, or add someone's idea to it (see wanda-planning.mjs).
@@ -79,9 +114,11 @@ export function createWandaClarifications(options) {
       if (itinerary && context.chatId) addPlanningMessage(doc, context.chatId, context.messageId, clock())
       if (removal) ({ prompt, reply } = previewWidgetRemoval(doc, removal))
       if (planReview) {
-        const result = applyImport(doc, context, planReview)
-        if (!result.revised) return result
-        ;({ prompt, reply } = result.revised)
+        const progress = '⏳ Importing the itinerary into Wander…'
+        feature.recordReply(doc, context.messageId + ':import-progress', progress, {
+          importWork: { draft: planReview, requester: context.senderId, name: context.name, messageId: context.messageId },
+        })
+        return { changed: false, importing: true, deferReply: true, reply: progress }
       }
       if (rename) {
         editCanvas(doc, context.senderId, context.name, {
@@ -383,12 +420,22 @@ export function createWandaClarifications(options) {
     const phrasing = wandaConversationText(context.text)
     const inSession = context.replyTo && session?.askIds.some((id) => matchesReply(jobs.get(id), context.replyTo))
     const repliedToDraft = context.replyTo && reference(context)?.outcome?.itinerary
+    const addDraft = /^(?:(?:please|can you|could you)\s+)?(?:add|save|import|put) (?:this|it|that|the (?:plan|draft|itinerary)) (?:to|on|onto) (?:wander|(?:(?:the|our) )?(?:board|canvas|itinerary))[.!?]*$/i.test(phrasing)
+    if (config.boardCommand && addDraft && (addressed || repliedToDraft || inSession)) {
+      const recentDraftId = session && [...session.askIds].reverse().find((id) =>
+        jobs.get(id)?.state === 'sent' && receipts.get(id)?.outcome?.itinerary)
+      const latest = recentDraftId && receipts.get(recentDraftId)?.outcome?.itinerary
+      const draft = repliedToDraft || latest
+      if (!draft || !Array.isArray(draft.stops) || (!inSession && draft.expiresAt <= now))
+        return clarify(undefined, 'Reply “Add this to Wander” directly to a recent itinerary draft so I can show you a preview.')
+      return { feature: 'clarify', parsed: previewImport(doc, draftImportPlan(draft)) }
+    }
     const addressedIdea = addressed && /^trip idea:\s*(.+)$/is.exec(phrasing)
     if (!addressedIdea && (inSession || repliedToDraft || (session && addressed && !context.replyTo)) &&
         planningBoardQuestion(phrasing)) {
       return clarify(undefined, session && !session.drafted && !repliedToDraft
         ? 'We’re still gathering ideas. Reply “create the draft” to see a plan here in chat.'
-        : 'I shared the draft in chat. To add it to the Wander board, copy the draft into a message starting with @Wanda import itinerary, then confirm the preview.')
+        : 'I shared the draft in chat. Reply “Add this to Wander” to the draft and I’ll show what will go on the board.')
     }
     if (session) {
       const stop = isPlanningStop(phrasing)
@@ -538,7 +585,7 @@ export function createWandaClarifications(options) {
     if (!doc) return null
     for (const map of replyMaps) {
       for (const [id, job] of doc.getMap(map)) {
-        if (job.chatId !== context.chatId || !matchesReply(job, context.replyTo)) continue
+        if (id.endsWith(':import-progress') || job.chatId !== context.chatId || !matchesReply(job, context.replyTo)) continue
         const receipt = doc.getMap('pilotMessageReceipts').get(id)
         return { ...receipt, trusted: true }
       }
@@ -571,7 +618,7 @@ export function createWandaClarifications(options) {
     receipts.set(context.messageId, { ...receipt, interpreted: true })
   }
 
-  return { ...feature, route, record, active, reference, itineraryFor, resolve }
+  return { ...feature, resume, route, record, active, reference, itineraryFor, resolve }
 }
 
 function shortModelAnswer(prompt, text) {

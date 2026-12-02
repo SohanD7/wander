@@ -48,7 +48,7 @@ export function wandaHelpReply(topic, config, doc) {
           '@Wanda remove all the widgets',
         ] : []),
         ...(config.claudeEnabled ? ['Plan together: I’ll ask a few questions, everyone adds ideas, then I draft it', '@Wanda help us plan two days in Monterey'] : []),
-        ...(config.claudeEnabled && config.boardCommand ? ['Paste and preview a trip plan', '@Wanda import itinerary'] : []),
+        ...(config.claudeEnabled && config.boardCommand ? ['Reply “Add this to Wander” to a draft, or paste a plan to preview it', '@Wanda import itinerary'] : []),
       ],
     },
     {

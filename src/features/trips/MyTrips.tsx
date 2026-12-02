@@ -11,7 +11,7 @@ import { Modal } from '../../components/ui/Modal'
 import type { TripType } from '../../collab/types'
 import { wipeTripRoom } from '../../collab/wipe'
 import { useSession } from '../../lib/session'
-import { baseId, demoRoomId, demoTrips, isDemoBase, readTrips, removeTrip, saveTrip, tripSlug, type TripRef } from '../../lib/trips'
+import { baseId, isDemoBase, readTrips, removeTrip, saveTrip, tripSlug, type TripRef } from '../../lib/trips'
 
 const TYPES: { id: TripType; icon: 'sun' | 'car' | 'plane' }[] = [
   { id: 'day trip', icon: 'sun' },
@@ -25,11 +25,6 @@ export function MyTrips() {
   const [, refresh] = useState(0)
   const [doomed, setDoomed] = useState<TripRef | null>(null)
   const mine = readTrips()
-  // demos are private per-visitor copies (id `<demo>~<session>`); hide the ones already in "my trips"
-  const demos = demoTrips()
-    .filter((d) => !mine.some((m) => baseId(m.id) === d.id))
-    .map((d) => ({ ...d, id: session ? demoRoomId(d.id, session.id) : d.id }))
-
   return (
     <main className="bg-dot-grid min-h-full">
       <header className="flex h-topbar items-center justify-between px-5 sm:px-12">
@@ -49,15 +44,11 @@ export function MyTrips() {
             <Pin size={72} />
             <div>
               <div className="text-xl font-semibold lowercase">no trips yet</div>
-              <p className="mt-1 text-sm text-ink/60">start one and invite your crew — or poke around a demo below.</p>
+              <p className="mt-1 text-sm text-ink/60">Start a trip and invite your crew.</p>
             </div>
             <Button onClick={() => setOpen(true)}><Icon name="plus" size={18} /> start a trip</Button>
           </div>
         )}
-        <h2 className="mb-3 mt-10 text-lg font-semibold lowercase text-ink/60">
-          demo trips <span className="ml-1 text-sm font-normal text-ink/40">(these will get added to your trips once you start planning)</span>
-        </h2>
-        <TripGrid trips={demos} />
       </section>
       <NewTrip open={open} onOpenChange={setOpen} />
       <DeleteTrip trip={doomed} onClose={() => setDoomed(null)} onDone={() => { setDoomed(null); refresh((n) => n + 1) }} />
@@ -108,7 +99,7 @@ function DeleteTrip({ trip, onClose, onDone }: { trip: TripRef | null; onClose: 
     <Modal open={!!trip} onOpenChange={(o) => !o && !busy && onClose()} title={demo ? 'reset demo trip?' : trip?.owned ? 'delete this trip?' : 'remove this trip?'}>
       <p className="text-sm text-ink/70">
         {demo
-          ? <>“{trip?.name}” goes back to the demo trips below and starts fresh the next time you open it.</>
+          ? <>“{trip?.name}” is removed from your trips and starts fresh the next time you open it.</>
           : trip?.owned
             ? <>“{trip?.name}” and everything in it (votes, itinerary, expenses) will be deleted for everyone on the trip. this can’t be undone.</>
             : <>“{trip?.name}” disappears from your trips. it stays for everyone else on it, and you can rejoin with the invite link.</>}

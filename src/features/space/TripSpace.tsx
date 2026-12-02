@@ -11,11 +11,8 @@ import {
 import { GRID } from '../../collab/actions'
 import { useTrip, usePeers, useYMap } from '../../collab/TripProvider'
 import type { Widget, WidgetType } from '../../collab/types'
-import { Button } from '../../components/ui/Button'
 import { Icon } from '../../components/ui/Icon'
-import { Pin } from '../../components/brand/Pin'
 import type { IconName } from '../../icons/figmaIcons'
-import { PromptToTrip } from '../ai/PromptToTrip'
 import { toneBg } from '../../components/ui/Avatar'
 import { BudgetBody, ChecklistBody, MapBody, NoteBody, VoteBody } from './Widgets'
 
@@ -53,15 +50,12 @@ function useIsDesktop() {
 export function TripSpace() {
   const { room, actions } = useTrip()
   const widgets = Object.values(useYMap(room.widgets)).sort((a, b) => a.z - b.z)
-  const [ai, setAi] = useState(false)
   return (
     <TripSpaceSurface
       widgets={widgets}
       actions={actions}
       setCursor={(cursor) => room.awareness.setLocalStateField('cursor', cursor)}
       cursors={<Cursors />}
-      onAi={() => setAi(true)}
-      extra={<PromptToTrip open={ai} onOpenChange={setAi} />}
       renderBody={(w) => {
         switch (w.type) {
           case 'vote':
@@ -92,8 +86,6 @@ export function TripSpaceSurface<W extends Geometry>({
   renderBody,
   setCursor,
   cursors,
-  onAi,
-  extra,
   readOnly,
 }: {
   /** When set, the canvas is view-only and this text explains why (shown as a tooltip). */
@@ -103,8 +95,6 @@ export function TripSpaceSurface<W extends Geometry>({
   renderBody: (widget: W) => ReactNode
   setCursor?: (cursor: { x: number; y: number } | null) => void
   cursors?: ReactNode
-  onAi?: () => void
-  extra?: ReactNode
 }) {
   const desktop = useIsDesktop()
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
@@ -143,7 +133,7 @@ export function TripSpaceSurface<W extends Geometry>({
             ))}
           </DndContext>
           {desktop && cursors}
-          {widgets.length === 0 && <Empty onAi={readOnly ? undefined : onAi} />}
+          {widgets.length === 0 && <Empty />}
         </div>
       </div>
 
@@ -164,24 +154,6 @@ export function TripSpaceSurface<W extends Geometry>({
         </div>
       </div>
       )}
-      {onAi && !readOnly && (
-        <button
-          type="button"
-          onClick={onAi}
-          aria-label="plan it for me"
-          className="group absolute bottom-24 right-4 z-40 flex flex-col items-end gap-1 sm:bottom-6 sm:right-6"
-        >
-          <span className="relative rounded-pill bg-cream px-4 py-2 text-sm font-semibold lowercase shadow-float transition group-hover:bg-sun">
-            plan it for me
-            <span className="absolute -bottom-1.5 right-6 h-3 w-3 rotate-45 bg-cream shadow-float transition group-hover:bg-sun [clip-path:polygon(100%_0,100%_100%,0_100%)]" />
-          </span>
-          <Pin
-            size={72}
-            className="mr-2 origin-bottom drop-shadow-md group-hover:[animation:wander-pin-bob_0.9s_ease-in-out_infinite] motion-reduce:group-hover:[animation:none]"
-          />
-        </button>
-      )}
-      {extra}
     </div>
   )
 }
@@ -391,16 +363,11 @@ function Cursors() {
   )
 }
 
-function Empty({ onAi }: { onAi?: () => void }) {
+function Empty() {
   return (
     <div className="absolute inset-x-0 top-24 mx-auto w-[min(420px,90%)] rounded-panel bg-cream p-8 text-center shadow-card">
       <h2 className="text-2xl font-semibold lowercase">a blank canvas</h2>
       <p className="mt-2 text-ink/65">start voting, jot down a note, or create a check list.</p>
-      {onAi && (
-        <Button className="mt-5" onClick={onAi}>
-          plan it for me
-        </Button>
-      )}
     </div>
   )
 }
