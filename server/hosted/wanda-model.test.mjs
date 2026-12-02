@@ -238,13 +238,19 @@ describe('repair and failure replies', () => {
     expect(reply).toContain('• Where are you headed?\n• How many days do you have?\n• What’s everyone into')
     const answer = await say('Nyc for 3 days')
     expect(answer.text).toMatch(/^New York City for 3 days/)
+    expect(answer.text).toContain('What are one or two must-sees?')
+    expect(answer.text).toContain('Would you rather keep the days relaxed or pack more in?')
+    const repeated = await say('Nyc for 3 days')
+    expect(repeated.text).toBe(answer.text)
     expect(answer.text).not.toMatch(/Where are you headed|How many days/)
     expect(modelCalls).toHaveLength(1)
     script = [(input) => {
       expect(input.followUp.original).toContain('New York City for 3 days')
       return respond(goodPlan)
     }]
-    expect(await ask('yes', { handle: bob, replyTo: answer.id })).toContain('Central Park')
+    expect(await ask('yes', { handle: bob, replyTo: repeated.id })).toContain('Central Park')
+    expect(await ask('NYC for 3 days')).toBe(answer.text)
+    expect(modelCalls).toHaveLength(2)
 
     await ask('@Wanda stop planning')
   })
@@ -254,6 +260,12 @@ describe('repair and failure replies', () => {
     expect(await ask('Wanda help plan an itinerary')).toMatch(/Where are you headed/)
     expect(await ask('Nyc for 3 days')).toMatch(/^New York City for 3 days/)
     expect(modelCalls).toHaveLength(2)
+    await ask('@Wanda stop planning')
+  })
+
+  it('asks concrete preference questions when the city and duration start a new planning session', async () => {
+    expect(await ask('@Wanda NYC for 3 days')).toMatch(/New York City for 3 days[\s\S]*must-sees[\s\S]*relaxed/)
+    expect(modelCalls).toHaveLength(0)
     await ask('@Wanda stop planning')
   })
 
