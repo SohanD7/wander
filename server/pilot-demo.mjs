@@ -17,6 +17,19 @@ const mockLists = process.env.PILOT_ZEROSETTLE_LIST_SAMPLES === '1'
 const mockPolls = process.env.PILOT_ZEROSETTLE_POLL_SAMPLES === '1'
 let samplePollId = Date.now() * 100
 const mockLinks = process.env.PILOT_ZEROSETTLE_LINK_SAMPLES === '1'
+const samplePlaces = [
+  { name: 'Pike Place Market', city: 'Seattle', coordinates: [-122.342, 47.609], id: 123 },
+  { name: 'Central Park', city: 'New York', coordinates: [-73.9654, 40.7829], id: 124 },
+]
+const sampleGeocode = async (url) => {
+  const query = new URL(url).searchParams.get('q')?.toLowerCase() ?? ''
+  return Response.json({
+    features: samplePlaces.filter(({ name }) => query.includes(name.toLowerCase())).map(({ name, city, coordinates, id }) => ({
+      geometry: { type: 'Point', coordinates },
+      properties: { name, city, country: 'United States', osm_type: 'N', osm_id: id },
+    })),
+  })
+}
 const srv = await startServer({
   host: '127.0.0.1', port,
   dataDir: process.env.PILOT_DATA_DIR ?? fs.mkdtempSync(path.join(os.tmpdir(), 'wander-pilot-')),
@@ -31,7 +44,7 @@ const srv = await startServer({
       ...(payload.poll ? { poll: { question: payload.poll.question, options: payload.poll.options.map((text, i) => ({ id: `sample-option-${i}`, text, votes: 0, voters: [] })) } } : {}),
     } })
   } : undefined,
-  geocodeFetch: mockPlanning ? async () => Response.json({ features: [{ geometry: { type: 'Point', coordinates: [-122.342, 47.609] }, properties: { name: 'Pike Place Market', city: 'Seattle', country: 'United States', osm_type: 'N', osm_id: 123 } }] }) : undefined,
+  geocodeFetch: mockPlanning ? sampleGeocode : undefined,
   sendZeroSettleAcknowledgment: mockLinks ? async (chatId, text) => {
     console.log('SAMPLE_ZEROSETTLE_ACK ' + JSON.stringify({ chatId, text }))
     return { state: 'sent', providerMessageId: 90001 }

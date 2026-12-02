@@ -54,6 +54,12 @@ function clarify(reason, title, original, draft) {
     itinerary_preference: 'What’s the group into? Food, museums, outdoors, something else?',
   }[reason]
 }
+function mentionsRequestedPlace(text, title) {
+  const words = (value) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const requested = words(title)
+  return !!requested && (' ' + words(text) + ' ').includes(' ' + requested + ' ')
+}
+
 const noQuotes = (text) => text.replace(/^\s*>.*$/gm, '').replace(/“[^”]*”|"[^"]*"/g, '')
 const hypothetical = (text) =>
   /\b(?:what if|hypothetically|if (?:i|we|you) (?:paid|pay|spent|spend|covered|cover|put)|what would (?:that|it) be)\b/i.test(
@@ -123,7 +129,7 @@ export function modelFailure(context, pending, config, failure = {}) {
   if (config.lists && /\b(?:packing list|checklist)\b/i.test(text))
     return tryCommand('@Wanda list Packing | Sunscreen')
   if (config.places && /\b(?:save a place|save this place|add a place)\b/i.test(text))
-    return tryCommand('@Wanda place Pike Place Market, Seattle')
+    return reply('Send @Wanda place followed by the place name and city, and I’ll look it up.')
   if (/\b(?:board|trip|canvas) link\b/i.test(text))
     return tryCommand('@Wanda board')
   return null
@@ -272,7 +278,8 @@ export function decisionRoute({ decision, context, doc, config, language, pendin
   if (kind === 'place' || kind === 'places') {
     const url = linkMessage(context.text).urls[0]
     const target = url ?? title
-    if (kind === 'place' && !singleLine(target)) return ask('details')
+    if (kind === 'place' && (!singleLine(target) || (!url && !mentionsRequestedPlace(text, title))))
+      return reply('Which place should I look up? Send @Wanda place followed by its name and city.')
     return {
       feature: 'place',
       parsed: parseWandaPlace(kind === 'places' ? '@Wanda places' : '@Wanda place ' + target),

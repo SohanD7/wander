@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import { addWorkspaceDay, addWorkspaceStop } from './hosted/workspace.mjs'
 import { modelText } from './wanda-claude.mjs'
-import { applyImport, compileImport, draftImportPlan, itineraryImportText, previewImport } from './wanda-plan-import.mjs'
+import { applyImport, compileImport, draftImportPlan, itineraryImportText, lookupDraftPins, previewImport } from './wanda-plan-import.mjs'
 
 const source = [
   'Day 1: Monterey', '9:00 AM Aquarium visit', 'Packing: jackets',
@@ -25,6 +25,34 @@ describe('chat itinerary compilation', () => {
       'Check tickets or fees for Brooklyn Museum and book if needed',
     ])
     expect(plan.bookings.every(({ url }) => new URL(url).searchParams.get('q').includes('New York'))).toBe(true)
+  })
+
+  it('pins clear NYC matches across boroughs and rejects Seattle or ambiguous matches', async () => {
+    const doc = new Y.Doc()
+    try {
+      const plan = draftImportPlan({ destination: 'New York City', stops: [
+        ['Chelsea Market', 'Central Park', 'Pike Place Market', 'Roosevelt Island Tramway', 'Brooklyn Museum'],
+      ] })
+      const result = (name, city, state = 'New York', lat = 40.75) => ({ name, city, state, lat, lon: -73.98, provider: 'photon' })
+      const responses = {
+        'Chelsea Market': [result('Chelsea Market', 'Seattle', 'Washington')],
+        'Central Park': [result('Central Park', 'Manhattan'), result('Central Park', 'Manhattan', 'New York', 40.77)],
+        'Pike Place Market': [result('Pike Place Market', 'Seattle', 'Washington')],
+        'Roosevelt Island Tramway': [result('The Roosevelt Island Tramway', 'Manhattan')],
+        'Brooklyn Museum': [result('Brooklyn Museum', 'Brooklyn')],
+      }
+      doc.getMap('savedPlaces').set('old-museum', {
+        label: 'Brooklyn Museum', submittedName: 'Brooklyn Museum, New York City', source: { itineraryPlace: true },
+      })
+      const pins = await lookupDraftPins(doc, plan, async (query) => responses[query.split(',')[0]], new AbortController().signal)
+      expect([...pins.keys()]).toEqual(['Roosevelt Island Tramway, New York City', 'Brooklyn Museum, New York City'])
+      const preview = previewImport(doc, plan)
+      expect(applyImport(doc, { senderId: 'tester' }, preview.prompt, pins).reply).toContain('2 map pins')
+      expect(doc.getMap('placeLocations').get('old-museum')).toMatchObject({ lat: 40.75 })
+      expect(doc.getMap('placeLocations').size).toBe(2)
+    } finally {
+      doc.destroy()
+    }
   })
 
   it('recognizes a direct request above or below the plan and leaves unaddressed text alone', () => {

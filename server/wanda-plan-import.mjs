@@ -172,22 +172,32 @@ function bookingTasks(days, estimates, destination = '') {
   return unique(tasks, ({ text }) => key(text)).slice(0, 12)
 }
 
+const placeWords = (value) => normalizePlaceName(value.normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' '))
+const venueName = (value) => placeWords(value).replace(/^the /, '')
+const nycBoroughs = new Set(['manhattan', 'brooklyn', 'queens', 'bronx', 'the bronx', 'staten island',
+  'new york county', 'kings county', 'queens county', 'bronx county', 'richmond county'])
+
+function matchesDestination(candidate, destination) {
+  const localities = [candidate.city, candidate.district, candidate.county].filter(Boolean).map(placeWords)
+  if (localities.some((locality) => locality === destination || destination.startsWith(locality + ' ')))
+    return true
+  return ['nyc', 'new york', 'new york city'].includes(destination) &&
+    placeWords(candidate.state ?? '') === 'new york' &&
+    localities.some((locality) => nycBoroughs.has(locality))
+}
+
 export async function lookupDraftPins(doc, plan, lookup, signal) {
   const places = plan.places.filter(({ query, label }) => query && ![...doc.getMap('savedPlaces').entries()].some(([id, place]) =>
     key(place.label) === key(label) && validLocation(doc.getMap('placeLocations').get(id))))
   const pins = new Map()
-  for (const { label, query } of places.slice(0, 3)) {
+  for (const { label, query } of places.slice(0, 5)) {
     if (signal.aborted || pins.size === 2) break
     try {
       const candidates = await lookup(query, signal)
-      const normalize = (value) => normalizePlaceName(value.normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' '))
-      const destination = normalize(query.slice(label.length + 2))
-      const matching = candidates.filter((candidate) => {
-        const city = normalize(candidate.city ?? '')
-        return validLocation(candidate) && typeof candidate.name === 'string' &&
-          normalize(candidate.name) === normalize(label) &&
-          (city && (city === destination || destination.startsWith(city + ' ')))
-      })
+      const destination = placeWords(query.slice(label.length + 2))
+      const matching = candidates.filter((candidate) => validLocation(candidate) &&
+        typeof candidate.name === 'string' && venueName(candidate.name) === venueName(label) &&
+        matchesDestination(candidate, destination))
       if (matching.length === 1) {
         const { lat, lon, provider } = matching[0]
         pins.set(query, { lat, lon, provider })
@@ -232,6 +242,10 @@ function pendingChanges(doc, plan) {
   const days = [...doc.getMap('days').values()]
   const stops = [...doc.getMap('stops').values()]
   const savedPlaces = [...doc.getMap('savedPlaces').values()]
+  const queries = new Set(plan.places.map(({ query }) => query).filter(Boolean))
+  const pinUpgrades = [...doc.getMap('savedPlaces').entries()].filter(([id, place]) =>
+    place.source?.itineraryPlace && !place.source.itineraryPinChecked &&
+    queries.has(place.submittedName) && !doc.getMap('placeLocations').has(id)).map(([id]) => id)
   const packingLists = widgets.filter((widget) => widget.type === 'checklist' && key(widget.title) === 'packing')
   // An ambiguous list is left alone. A single dedicated imported list remains editable on the canvas.
   const lists = packingLists.length === 1 ? packingLists
@@ -264,6 +278,7 @@ function pendingChanges(doc, plan) {
       bookingsList: bookingsList?.id ?? null,
       bookings: plan.bookings.filter((item) => !booked.some(({ text, url }) => url === item.url || key(text) === key(item.text))),
     } : {}),
+    ...(pinUpgrades.length ? { pinUpgrades } : {}),
     places: plan.places.filter((place) => !places.has(placeKey(place))),
     notes: plan.notes.filter((url) => !notes.has(url)),
     estimates: plan.estimates.filter((cost) => !estimates.has(estimateKey(cost))),
@@ -288,6 +303,7 @@ export function previewImport(doc, plan, revised = false) {
     ...(changes.places.length ? ['Map: ' + changes.places.map(({ label, url }) => url ?? label).join(', ')] : []),
     ...(changes.notes.length ? ['Link cards: ' + changes.notes.join(', ')] : []),
     ...(changes.overview ? ['Trip Space: itinerary overview note'] : []),
+    ...(changes.pinUpgrades ? ['Check existing saved places for map pins.'] : []),
     ...(changes.bookings?.length ? ['Tickets & fares: ' + changes.bookings.map(({ text }) => text).join('; ')] : []),
     ...changes.estimates.map((item) => `Estimate: ${item.label} · ${amountText(item)} (${scopeText[item.scope]})`),
   ]
@@ -344,20 +360,27 @@ export function applyImport(doc, context, draft, pins = new Map()) {
   if (changes.overview)
     addCard(doc, { ...source, itineraryOverview: changes.overview.id }, { type: 'note', text: changes.overview.text })
   for (const url of changes.notes) addCard(doc, { ...source, url }, { type: 'note', text: url })
+  let addedPins = 0
   if (changes.places.length) {
     ensureSummaryCard(doc, 'map', 'saved-places', 'w_saved_places')
     for (const { label, url, coordinates, query } of changes.places) {
       const id = 'sp_' + digest(url ?? key(label)).slice(0, 24)
       doc.getMap('savedPlaces').set(id, { label, ...(url ? { url } : { submittedName: query ?? label }),
-        source: query ? { ...source, itineraryPlace: true } : source, dedupeKey: url ? 'url:' + url : 'name:' + key(label), createdAt: Date.now() })
+        source: query ? { ...source, itineraryPlace: true, itineraryPinChecked: true } : source, dedupeKey: url ? 'url:' + url : 'name:' + key(label), createdAt: Date.now() })
       if (validLocation(coordinates)) doc.getMap('placeLocations').set(id, { ...coordinates, provider: 'url' })
-      else if (pins.has(query)) doc.getMap('placeLocations').set(id, pins.get(query))
     }
   }
-  for (const [id, place] of doc.getMap('savedPlaces')) {
+  const saved = doc.getMap('savedPlaces')
+  for (const id of changes.pinUpgrades ?? []) {
+    const place = saved.get(id)
+    saved.set(id, { ...place, source: { ...place.source, itineraryPinChecked: true } })
+  }
+  for (const [id, place] of saved) {
     const location = place.source?.itineraryPlace && pins.get(place.submittedName)
-    if (location && !doc.getMap('placeLocations').has(id))
+    if (location && !doc.getMap('placeLocations').has(id)) {
       doc.getMap('placeLocations').set(id, location)
+      addedPins++
+    }
   }
   if (changes.estimates.length) {
     ensureSummaryCard(doc, 'budget', 'preferences', 'w_budget_preferences')
@@ -366,7 +389,9 @@ export function applyImport(doc, context, draft, pins = new Map()) {
   const stops = changes.days.flatMap((day) => day.stops).length
   const parts = [
     [stops, 'itinerary stop'], [changes.packing.length, 'packing item'], [changes.places.length, 'saved place'],
-    [changes.notes.length, 'link card'], [changes.bookings?.length ?? 0, 'ticket or fare task'], [changes.overview ? 1 : 0, 'overview note'], [changes.estimates.length, 'budget estimate'],
+    [changes.notes.length, 'link card'], [addedPins, 'map pin'], [changes.bookings?.length ?? 0, 'ticket or fare task'], [changes.overview ? 1 : 0, 'overview note'], [changes.estimates.length, 'budget estimate'],
   ].filter(([count]) => count).map(([count, label]) => count + ' ' + label + (count === 1 ? '' : 's'))
-  return { changed: true, reply: 'Added ' + parts.join(', ') + ' to the trip.' }
+  return { changed: true, reply: parts.length
+    ? 'Added ' + parts.join(', ') + ' to the trip.'
+    : 'I couldn’t confidently match more map pins. Your saved map search links are still available.' }
 }
