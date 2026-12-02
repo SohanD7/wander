@@ -3,7 +3,7 @@ import type * as Y from 'yjs'
 import { toneFor, useSession, type Session, type Tone } from '../lib/session'
 import { makeActions, applySnapshot, pushFeed, type Actions } from './actions'
 import { acquireRoom, releaseRoom, type ConnectionStatus, type TripRoom } from './room'
-import { CREW, DEMO_SNAPSHOTS, DEMO_TRIPS } from './seed'
+import { CREW, DEMO_SNAPSHOTS, DEMO_TRIPS, starterSnapshot } from './seed'
 import type { TripType } from './types'
 import { baseId, findTrip } from '../lib/trips'
 import { ARTIFACT } from '../lib/env'
@@ -60,12 +60,9 @@ function Joined({ room, session, tripId, children }: { room: TripRoom; session: 
           } else if (local || demo) {
             // The creator (or a demo-id visitor) sets the trip's identity once.
             const src = local ?? { ...demo!, start: '', end: '' }
-            room.meta.set('name', src.name)
-            room.meta.set('type', src.type)
-            room.meta.set('place', src.place)
-            room.meta.set('start', src.start)
-            room.meta.set('end', src.end)
-            room.meta.set('budget', 0)
+            const meta = { name: src.name, type: src.type, place: src.place, start: src.start, end: src.end, budget: 0 }
+            if (local?.starter) applySnapshot(room, starterSnapshot(meta)) // landing-page search: placeholder widgets
+            else Object.entries(meta).forEach(([k, v]) => room.meta.set(k, v))
             room.meta.set('seeded', true)
             room.members.set(session.id, { id: session.id, name: session.name, tone: session.tone, status: 'organizer' })
             ;(local?.invited ?? []).forEach((n) => {

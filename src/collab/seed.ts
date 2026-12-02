@@ -13,6 +13,29 @@ export const DEMO_TRIPS = {
   'nyc-birthday': { name: 'NYC Birthday', type: 'flight trip', place: 'new york, ny' },
 } as const
 
+/** Placeholder board for a trip started from the landing page's "where to?" search. */
+export function starterSnapshot(src: TripSnapshot['meta']): TripSnapshot {
+  const town = src.place.split(',')[0].trim() || src.place
+  return {
+    meta: src,
+    widgets: [
+      {
+        id: 'w_vote', type: 'vote', x: 176, y: 128, z: 1, question: `where should we stay in ${town}?`, closes: 'no deadline', eligible: 4,
+        options: [{ id: 'o_hotel', text: 'a hotel in town' }, { id: 'o_view', text: 'an airbnb with a view' }, { id: 'o_water', text: 'somewhere by the water' }],
+      },
+      { id: 'w_map', type: 'map', x: 572, y: 128, z: 2, place: src.place, h: 360 },
+      { id: 'w_note', type: 'note', x: 968, y: 128, z: 3, author: 'wander', text: `ideas for ${town}: drop the spots everyone wants to see here, then vote on the big stuff.` },
+      {
+        id: 'w_list', type: 'checklist', x: 968, y: 380, z: 4, title: 'packing list',
+        items: [{ id: 'c1', text: 'passport' }, { id: 'c2', text: 'chargers' }, { id: 'c3', text: 'sunscreen' }, { id: 'c4', text: 'comfy walking shoes' }],
+      },
+    ],
+    days: [],
+    stops: [],
+    expenses: [],
+  }
+}
+
 export const CREW: Member[] = [
   { id: 'm-maya', name: 'Maya', tone: 'sunset', status: 'organizer' },
   { id: 'm-jordan', name: 'Jordan', tone: 'sea', status: 'joined' },

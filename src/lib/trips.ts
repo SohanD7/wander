@@ -17,6 +17,8 @@ export interface TripRef {
   invited?: string[]
   /** created by this account (or this account's private demo copy) — deleting it wipes it for everyone */
   owned?: boolean
+  /** started from the landing page's search: opens with placeholder widgets for the place */
+  starter?: boolean
 }
 
 /** one list per signed-in account (session id), so a fresh sign-up starts at the zero state */

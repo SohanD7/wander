@@ -17,9 +17,11 @@ export function AuthPage() {
   const nav = useNavigate()
   const [params] = useSearchParams()
   // the landing hero's "start a trip" always shows this page, even for someone already signed in
-  const showAuth = !!(useLocation().state as { showAuth?: boolean } | null)?.showAuth
+  const navState = useLocation().state as { showAuth?: boolean; mode?: Mode } | null
+  const showAuth = !!navState?.showAuth
   const next = params.get('next')
-  const [mode, setMode] = useState<Mode>('sign up')
+  // the landing nav's "Sign In" opens on the sign-in tab; everything else starts on sign up
+  const [mode, setMode] = useState<Mode>(navState?.mode ?? 'sign up')
   const [name, setName] = useState(lastName())
   const [email, setEmail] = useState('')
   // Only bounce people who arrive already signed in; a fresh sign-up navigates itself (to onboarding).
