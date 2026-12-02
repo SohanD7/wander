@@ -236,6 +236,24 @@ describe('repair and failure replies', () => {
     const reply = await ask('Wanda help us plan a trip')
     expect(reply).toMatch(/^Ooh, a trip! Before I suggest anything/)
     expect(reply).toContain('• Where are you headed?\n• How many days do you have?\n• What’s everyone into')
+    const answer = await say('Nyc for 3 days')
+    expect(answer.text).toMatch(/^New York City for 3 days/)
+    expect(answer.text).not.toMatch(/Where are you headed|How many days/)
+    expect(modelCalls).toHaveLength(1)
+    script = [(input) => {
+      expect(input.followUp.original).toContain('New York City for 3 days')
+      return respond(goodPlan)
+    }]
+    expect(await ask('yes', { handle: bob, replyTo: answer.id })).toContain('Central Park')
+
+    await ask('@Wanda stop planning')
+  })
+
+  it('accepts a city and duration after a model fallback without asking for the city again', async () => {
+    script = [() => respond(capturedBefore), () => respond(capturedBefore)]
+    expect(await ask('Wanda help plan an itinerary')).toMatch(/Where are you headed/)
+    expect(await ask('Nyc for 3 days')).toMatch(/^New York City for 3 days/)
+    expect(modelCalls).toHaveLength(2)
     await ask('@Wanda stop planning')
   })
 
