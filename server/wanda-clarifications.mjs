@@ -1,3 +1,4 @@
+import { createGeocoder } from './pilot-geocoder.mjs'
 import { previewWidgetRemoval, resolveWidgetRemoval, widgetRemovalAnswer } from './wanda-widget-removal.mjs'
 import { createCommandFeature } from './pilot-command-feature.mjs'
 import {
@@ -14,7 +15,7 @@ import { listKey } from './zerosettle-lists.mjs'
 import { editCanvas } from './hosted/edits.mjs'
 import { checklistItems } from '../src/collab/checklists.mjs'
 import { tripMoney } from './zerosettle-budget.mjs'
-import { applyImport, draftImportPlan, previewImport } from './wanda-plan-import.mjs'
+import { applyImport, draftImportPlan, lookupDraftPins, previewImport } from './wanda-plan-import.mjs'
 import {
   addPlanningIdea,
   addPlanningMessage,
@@ -65,17 +66,43 @@ export function createWandaClarifications(options) {
   const { config } = options
   const clock = options.clock ?? Date.now
   if (!config?.naturalLanguage && !config?.boardCommand) return null
-  function finishImport(room, progressId) {
+  const runningImports = new Set()
+  const importAbort = new AbortController()
+  const lookup = config.geocoderEnabled
+    ? createGeocoder({ config, room: () => feature.room(), persistNow: options.persistNow, fetchImpl: options.geocodeFetch })
+    : null
+  async function finishImport(room, progressId) {
     const { doc } = room
     const jobs = doc.getMap(deliveryMap)
     const job = jobs.get(progressId)
-    if (!job?.importWork || !['sent', 'failed', 'uncertain'].includes(job.state)) return
+    if (runningImports.has(progressId) || !job?.importWork || !['sent', 'failed', 'uncertain'].includes(job.state)) return
+    runningImports.add(progressId)
+    try {
+      await applyConfirmedImport(room, progressId, job)
+    } finally {
+      runningImports.delete(progressId)
+    }
+  }
+
+  function runImport(room, id) {
+    void finishImport(room, id).catch(() => {
+      // The confirmed job remains durable and can be resumed.
+    })
+  }
+
+  async function applyConfirmedImport(room, progressId, job) {
+    const { doc } = room
+    const jobs = doc.getMap(deliveryMap)
     const { importWork: { draft, requester, name, messageId }, ...delivered } = job
+    const permitted = () => !config.authorizedSenderId || config.authorizedSenderId(requester)
+    const pins = lookup && permitted() && draft.plan.places.some(({ query }) => query)
+      ? await lookupDraftPins(doc, draft.plan, lookup, AbortSignal.any([importAbort.signal, AbortSignal.timeout(4500)]))
+      : undefined
+    if (importAbort.signal.aborted) return
     const receipts = doc.getMap('pilotMessageReceipts')
     doc.transact(() => {
-      const permitted = !config.authorizedSenderId || config.authorizedSenderId(requester)
-      const result = permitted
-        ? applyImport(doc, { senderId: requester, name }, draft)
+      const result = permitted()
+        ? applyImport(doc, { senderId: requester, name }, draft, pins)
         : { changed: false, reply: 'I couldn’t finish the import because the requester no longer has trip access.' }
       const outcome = result.revised ? { changed: false, reply: result.revised.reply } : result
       if (result.revised?.prompt) {
@@ -95,7 +122,7 @@ export function createWandaClarifications(options) {
     const room = feature.room()
     if (!feature.usable(room)) return
     for (const [id, job] of room.doc.getMap(deliveryMap))
-      if (job.importWork && job.chatId === config.chatId) finishImport(room, id)
+      if (job.importWork && job.chatId === config.chatId) runImport(room, id)
     feature.resume()
   }
 
@@ -104,7 +131,7 @@ export function createWandaClarifications(options) {
     enabled: true,
     mapName: deliveryMap,
     commandName: receiptName,
-    afterDelivery: finishImport,
+    afterDelivery: runImport,
     apply(doc, context, { prompt, reply, rename, itinerary, planReview, removal, removalReview, planningStart, planningIdea, planningEnd }) {
       if (removalReview) return resolveWidgetRemoval(doc, context, removalReview)
       // Group planning: open a session, or add someone's idea to it (see wanda-planning.mjs).
@@ -618,7 +645,10 @@ export function createWandaClarifications(options) {
     receipts.set(context.messageId, { ...receipt, interpreted: true })
   }
 
-  return { ...feature, resume, route, record, active, reference, itineraryFor, resolve }
+  return {
+    ...feature, resume, route, record, active, reference, itineraryFor, resolve,
+    close() { importAbort.abort(); feature.close() },
+  }
 }
 
 function shortModelAnswer(prompt, text) {

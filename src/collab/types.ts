@@ -58,7 +58,7 @@ export interface ChecklistWidget extends WidgetBase {
   type: 'checklist'
   title: string
   /** Import snapshot; use checklistItems(doc, widget) for live granular items after migration. */
-  items: { id: string; text: string }[]
+  items: { id: string; text: string; url?: string }[]
   source?: { provider: string; messageId: string; senderId: string; author: string }
 }
 export interface MapWidget extends WidgetBase {

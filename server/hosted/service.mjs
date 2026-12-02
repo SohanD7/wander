@@ -773,6 +773,7 @@ function activityText(action) {
     'remove-expense': 'removed an expense',
     'rename-trip': 'renamed the trip',
     'add-day': 'added a day',
+    'rename-day': 'renamed an itinerary day',
     'add-stop': 'added a stop',
     'move-stop': 'moved a stop',
     'remove-stop': 'removed a stop',

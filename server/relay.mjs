@@ -390,7 +390,7 @@ export function startServer(opts = {}) {
   const places = createPilotPlaces({ config: zerosettleConfig, roomForTrip: acknowledgmentRoom, persistNow, fetchImpl: opts.zeroSettleFetch, geocodeFetch: opts.geocodeFetch })
   const lists = createPilotLists({ config: zerosettleConfig, roomForTrip: acknowledgmentRoom, persistNow, fetchImpl: opts.zeroSettleFetch })
   const polls = createPilotPolls({ config: zerosettleConfig, roomForTrip: acknowledgmentRoom, persistNow, fetchImpl: opts.zeroSettleFetch })
-  const language = createWandaClarifications({ config: zerosettleConfig, roomForTrip: acknowledgmentRoom, persistNow, fetchImpl: opts.zeroSettleFetch, clock: opts.clock })
+  const language = createWandaClarifications({ config: zerosettleConfig, roomForTrip: acknowledgmentRoom, persistNow, fetchImpl: opts.zeroSettleFetch, geocodeFetch: opts.geocodeFetch, clock: opts.clock })
   const model = createWandaModel({ config: zerosettleConfig, language, persistNow, service: opts.claudeService })
   const zerosettle = createZeroSettleAdapter({ config: zerosettleConfig, executePilotMessage, ackStore, sendAcknowledgment: opts.sendZeroSettleAcknowledgment, fetchImpl: opts.zeroSettleFetch, polls, lists, budgets, places, language, model })
 

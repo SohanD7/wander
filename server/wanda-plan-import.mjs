@@ -4,7 +4,7 @@ import { linkMessage } from './link-message.mjs'
 import { amountText, CURRENCY_PRECISION, parseBudgetAmount } from '../src/collab/pilot-budget.mjs'
 import { appendChecklistItems, checklistItems, ensureChecklist, placementWidgets } from '../src/collab/checklists.mjs'
 import { placeWidget } from '../src/collab/placement.mjs'
-import { parseMapLink, validLocation } from '../src/collab/pilot-places.mjs'
+import { normalizePlaceName, parseMapLink, validLocation } from '../src/collab/pilot-places.mjs'
 import { ensureSummaryCard } from './zerosettle-budget.mjs'
 import { addWorkspaceDay, addWorkspaceStop } from './hosted/workspace.mjs'
 
@@ -131,6 +131,7 @@ export function compileImport(decision, source, sanitized, currencyAnswer) {
     estimates: unique(estimates, ({ label, currency, scope }) => [key(label), currency, scope].join('|')),
   }
   if (plan.days.length) {
+    plan.bookings = bookingTasks(plan.days, plan.estimates)
     plan.overview = {
       id: digest(plan.days.map(({ number, stops }) => [number, stops.map(({ title }) => key(title))])),
       text: ['Trip itinerary', ...plan.days.map(({ number, stops }) =>
@@ -145,6 +146,55 @@ export function compileImport(decision, source, sanitized, currencyAnswer) {
   if (!Object.values(plan).some((list) => list.length))
     return { error: 'I didn’t spot any trip details to import. Paste the plan with its stops, packing list, places or costs.' }
   return { plan }
+}
+
+const prepaidTravel = /\b(?:flights?|airfare|airplanes?|plane tickets?|boarding passes?)\b|\bairport\b.{0,35}\b(?:uber|lyft|cab|taxi|ride[ -]?share|transfer)\b|\b(?:uber|lyft|cab|taxi|ride[ -]?share|transfer)\b.{0,35}\bairport\b/i
+const fare = /\b(?:tram(?:way)?|ferr(?:y|ies)|funicular|cable car|train|subway|metro|fares?)\b/i
+const admission = /\b(?:tickets?|admission|fees?|reservations?|museums?|aquariums?|zoos?|theat(?:er|re)s?|broadway|concerts?|guided tours?|observation deck|theme park|galleries|gallery)\b/i
+
+function bookingTasks(days, estimates, destination = '') {
+  const stops = days.flatMap(({ stops }) => stops)
+  const sources = [...stops, ...estimates.map(({ label }) => ({ title: label }))]
+  const tasks = sources.flatMap(({ title, sub = '' }) => {
+    const evidence = title + ' ' + sub
+    if (prepaidTravel.test(evidence) || (!fare.test(evidence) && !admission.test(evidence))) return []
+    const cost = fare.test(evidence) ? 'fares' : 'tickets or fees'
+    const query = [title, destination, cost, 'official website'].filter(Boolean).join(' ')
+    return [{ text: `Check ${cost} for ${title} and book if needed`, url: 'https://www.google.com/search?q=' + encodeURIComponent(query) }]
+  })
+  if (!tasks.length) {
+    const first = stops.find(({ title, sub = '' }) => !prepaidTravel.test(title + ' ' + sub))
+    if (first) {
+      const query = [first.title, destination, 'admission official website'].filter(Boolean).join(' ')
+      tasks.push({ text: 'Verify admission or fees for ' + first.title, url: 'https://www.google.com/search?q=' + encodeURIComponent(query) })
+    }
+  }
+  return unique(tasks, ({ text }) => key(text)).slice(0, 12)
+}
+
+export async function lookupDraftPins(doc, plan, lookup, signal) {
+  const places = plan.places.filter(({ query, label }) => query && ![...doc.getMap('savedPlaces').entries()].some(([id, place]) =>
+    key(place.label) === key(label) && validLocation(doc.getMap('placeLocations').get(id))))
+  const pins = new Map()
+  for (const { label, query } of places.slice(0, 3)) {
+    if (signal.aborted || pins.size === 2) break
+    try {
+      const candidates = await lookup(query, signal)
+      const normalize = (value) => normalizePlaceName(value.normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' '))
+      const destination = normalize(query.slice(label.length + 2))
+      const matching = candidates.filter((candidate) => {
+        const city = normalize(candidate.city ?? '')
+        return validLocation(candidate) && typeof candidate.name === 'string' &&
+          normalize(candidate.name) === normalize(label) &&
+          (city && (city === destination || destination.startsWith(city + ' ')))
+      })
+      if (matching.length === 1) {
+        const { lat, lon, provider } = matching[0]
+        pins.set(query, { lat, lon, provider })
+      }
+    } catch { /* An uncertain search still produces a usable map link. */ }
+  }
+  return pins
 }
 
 export function draftImportPlan(itinerary) {
@@ -162,6 +212,7 @@ export function draftImportPlan(itinerary) {
     packing: [],
     notes: [],
     estimates: [],
+    bookings: bookingTasks(days, [], destination),
     overview: {
       id: digest([key(destination), stops.map((titles) => titles.map(key))]),
       text: [
@@ -188,6 +239,9 @@ function pendingChanges(doc, plan) {
   const list = lists.length === 1 ? lists[0] : undefined
   const items = list ? checklistItems(doc, list) : []
   const packingTitle = packingLists.length > 1 ? 'Imported packing' : 'Packing'
+  const bookingLists = widgets.filter(({ source }) => source?.itineraryBookings)
+  const bookingsList = bookingLists.length === 1 ? bookingLists[0] : undefined
+  const booked = bookingsList ? checklistItems(doc, bookingsList) : []
   const estimates = new Set([...doc.getMap('plannedCosts').values()].map(estimateKey))
   const places = new Set(savedPlaces.map(placeKey))
   const notes = new Set(widgets.filter((widget) => widget.type === 'note').flatMap((widget) =>
@@ -197,11 +251,19 @@ function pendingChanges(doc, plan) {
       const existing = days.find(({ n }) => day.number === n)
       const todo = day.stops.filter((stop) => !stops.some(({ title, dayId }) =>
         dayId === existing?.id && key(title) === key(stop.title)))
-      return todo.length ? [{ ...day, stops: todo, existing: existing?.id ?? null }] : []
+      const renameTitle = existing && ['a day in athens', 'new day', 'day ' + day.number].includes(existing.title.toLowerCase())
+        && day.title.toLowerCase() !== existing.title.toLowerCase()
+      return todo.length || renameTitle
+        ? [{ ...day, stops: todo, existing: existing?.id ?? null, ...(renameTitle ? { renameTitle: true } : {}) }]
+        : []
     }),
     list: plan.packing.length ? list?.id ?? null : null,
     packingTitle: plan.packing.length ? packingTitle : null,
     packing: plan.packing.filter((item) => !items.some(({ text }) => key(text) === key(item))),
+    ...(plan.bookings?.length ? {
+      bookingsList: bookingsList?.id ?? null,
+      bookings: plan.bookings.filter((item) => !booked.some(({ text, url }) => url === item.url || key(text) === key(item.text))),
+    } : {}),
     places: plan.places.filter((place) => !places.has(placeKey(place))),
     notes: plan.notes.filter((url) => !notes.has(url)),
     estimates: plan.estimates.filter((cost) => !estimates.has(estimateKey(cost))),
@@ -220,12 +282,13 @@ export function previewImport(doc, plan, revised = false) {
   if (doc.getMap('savedPlaces').size + changes.places.length > 100 || doc.getMap('plannedCosts').size + changes.estimates.length > 100)
     return { reply: 'This trip is at its limit. Remove a few saved places or estimates and I’ll import the rest.' }
   const lines = [
-    ...changes.days.map((day) => `Day ${day.number}${day.existing ? ' (existing day)' : day.title === 'Day ' + day.number ? '' : ' · ' + day.title}: ` +
-      day.stops.map((stop) => [stop.time, stop.title].filter(Boolean).join(' ')).join('; ')),
+    ...changes.days.map((day) => `Day ${day.number}${day.renameTitle ? ' · ' + day.title : day.existing ? ' (existing day)' : day.title === 'Day ' + day.number ? '' : ' · ' + day.title}: ` +
+      (day.stops.map((stop) => [stop.time, stop.title].filter(Boolean).join(' ')).join('; ') || 'update the day title')),
     ...(changes.packing.length ? [changes.packingTitle + ': ' + changes.packing.join(', ')] : []),
     ...(changes.places.length ? ['Map: ' + changes.places.map(({ label, url }) => url ?? label).join(', ')] : []),
     ...(changes.notes.length ? ['Link cards: ' + changes.notes.join(', ')] : []),
     ...(changes.overview ? ['Trip Space: itinerary overview note'] : []),
+    ...(changes.bookings?.length ? ['Tickets & fares: ' + changes.bookings.map(({ text }) => text).join('; ')] : []),
     ...changes.estimates.map((item) => `Estimate: ${item.label} · ${amountText(item)} (${scopeText[item.scope]})`),
   ]
   if (!lines.length) return { reply: 'Good news: all of that is already on the board.' }
@@ -233,6 +296,7 @@ export function previewImport(doc, plan, revised = false) {
     revised ? 'The board changed in the meantime, so here’s an updated preview.' : 'Here’s what I’ll add to the board:',
     ...lines,
     ...(changes.overlap ? [`${changes.overlap} overlapping entries will stay as they are.`] : []),
+    ...(plan.places.some(({ query }) => query) ? ['I’ll add up to two map pins when I can match the place and city.'] : []),
     'Reply “confirm” here or send @Wanda confirm itinerary. This won’t log any spending.',
   ].join('\n')
   if (reply.length > 2800) return { reply: 'That preview won’t fit in one message. Send the plan in shorter sections and I’ll preview each.' }
@@ -250,7 +314,7 @@ function addCard(doc, source, fields) {
   return card
 }
 
-export function applyImport(doc, context, draft) {
+export function applyImport(doc, context, draft, pins = new Map()) {
   const { plan, version } = draft
   const changes = pendingChanges(doc, plan)
   if (digest(changes) !== version) return { revised: previewImport(doc, plan, true) }
@@ -259,6 +323,10 @@ export function applyImport(doc, context, draft) {
   const source = { provider: 'zerosettle', senderId: context.senderId, name: context.name }
   for (const day of changes.days) {
     const dayId = day.existing ?? addWorkspaceDay(doc, day.title, day.number)
+    if (day.renameTitle) {
+      const days = doc.getMap('days')
+      days.set(dayId, { ...days.get(dayId), title: day.title })
+    }
     for (const stop of day.stops) addWorkspaceStop(doc, dayId, { ...stop, sub: stop.sub ?? '', icon: 'pin' })
   }
   if (changes.packing.length) {
@@ -266,6 +334,12 @@ export function applyImport(doc, context, draft) {
     const existing = doc.getMap('widgets').get(changes.list)
     if (existing) appendChecklistItems(doc, existing, items)
     else ensureChecklist(doc, addCard(doc, source, { type: 'checklist', title: changes.packingTitle, items }))
+  }
+  if (changes.bookings?.length) {
+    const items = changes.bookings.map((item) => ({ ...item, id: randomUUID() }))
+    const existing = doc.getMap('widgets').get(changes.bookingsList)
+    if (existing) appendChecklistItems(doc, existing, items)
+    else ensureChecklist(doc, addCard(doc, { ...source, itineraryBookings: true }, { type: 'checklist', title: 'Tickets & fares', items }))
   }
   if (changes.overview)
     addCard(doc, { ...source, itineraryOverview: changes.overview.id }, { type: 'note', text: changes.overview.text })
@@ -277,7 +351,13 @@ export function applyImport(doc, context, draft) {
       doc.getMap('savedPlaces').set(id, { label, ...(url ? { url } : { submittedName: query ?? label }),
         source: query ? { ...source, itineraryPlace: true } : source, dedupeKey: url ? 'url:' + url : 'name:' + key(label), createdAt: Date.now() })
       if (validLocation(coordinates)) doc.getMap('placeLocations').set(id, { ...coordinates, provider: 'url' })
+      else if (pins.has(query)) doc.getMap('placeLocations').set(id, pins.get(query))
     }
+  }
+  for (const [id, place] of doc.getMap('savedPlaces')) {
+    const location = place.source?.itineraryPlace && pins.get(place.submittedName)
+    if (location && !doc.getMap('placeLocations').has(id))
+      doc.getMap('placeLocations').set(id, location)
   }
   if (changes.estimates.length) {
     ensureSummaryCard(doc, 'budget', 'preferences', 'w_budget_preferences')
@@ -286,7 +366,7 @@ export function applyImport(doc, context, draft) {
   const stops = changes.days.flatMap((day) => day.stops).length
   const parts = [
     [stops, 'itinerary stop'], [changes.packing.length, 'packing item'], [changes.places.length, 'saved place'],
-    [changes.notes.length, 'link card'], [changes.overview ? 1 : 0, 'overview note'], [changes.estimates.length, 'budget estimate'],
+    [changes.notes.length, 'link card'], [changes.bookings?.length ?? 0, 'ticket or fare task'], [changes.overview ? 1 : 0, 'overview note'], [changes.estimates.length, 'budget estimate'],
   ].filter(([count]) => count).map(([count, label]) => count + ' ' + label + (count === 1 ? '' : 's'))
   return { changed: true, reply: 'Added ' + parts.join(', ') + ' to the trip.' }
 }

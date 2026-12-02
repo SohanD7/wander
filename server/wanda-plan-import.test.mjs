@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import { addWorkspaceDay, addWorkspaceStop } from './hosted/workspace.mjs'
 import { modelText } from './wanda-claude.mjs'
-import { applyImport, compileImport, itineraryImportText, previewImport } from './wanda-plan-import.mjs'
+import { applyImport, compileImport, draftImportPlan, itineraryImportText, previewImport } from './wanda-plan-import.mjs'
 
 const source = [
   'Day 1: Monterey', '9:00 AM Aquarium visit', 'Packing: jackets',
@@ -15,6 +15,18 @@ const model = {
 }
 
 describe('chat itinerary compilation', () => {
+  it('adds ticket and fare research for venues and local transit while excluding air travel and airport rides', () => {
+    const plan = draftImportPlan({
+      destination: 'New York',
+      stops: [['Flight to JFK', 'Airport Uber', 'Roosevelt Island Tramway', 'Brooklyn Museum']],
+    })
+    expect(plan.bookings.map(({ text }) => text)).toEqual([
+      'Check fares for Roosevelt Island Tramway and book if needed',
+      'Check tickets or fees for Brooklyn Museum and book if needed',
+    ])
+    expect(plan.bookings.every(({ url }) => new URL(url).searchParams.get('q').includes('New York'))).toBe(true)
+  })
+
   it('recognizes a direct request above or below the plan and leaves unaddressed text alone', () => {
     expect(itineraryImportText('@wanda turn this into our trip plan:\n' + source)).toBe(source)
     expect(itineraryImportText(source + '\n@Wanda save this itinerary.')).toBe(source)

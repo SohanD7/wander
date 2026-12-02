@@ -150,6 +150,11 @@ export function makeActions(room: TripRoom, me: Session) {
       const d: Day = { id: newId('d_'), n, date: `day ${n}`, title: 'new day' }
       room.days.set(d.id, d)
     },
+    renameDay(id: string, title: string, previous: string) {
+      const day = room.days.get(id)
+      if (day?.title === previous && title.trim() && title.length <= 200)
+        room.days.set(id, { ...day, title: title.trim() })
+    },
     addStop(dayId: string, s: Pick<Stop, 'time' | 'title' | 'sub' | 'icon'>) {
       const orders = Array.from(room.stops.values()).filter((x) => x.dayId === dayId).map((x) => x.order)
       const stop: Stop = { id: newId('s_'), dayId, order: Math.max(0, ...orders) + 10, ...s }

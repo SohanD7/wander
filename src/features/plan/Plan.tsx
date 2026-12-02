@@ -14,7 +14,7 @@ import { Modal } from '../../components/ui/Modal'
 import type { IconName } from '../../icons/figmaIcons'
 import { RouteTrack } from './RouteTrack'
 
-type PlanActions = Pick<ReturnType<typeof useTrip>['actions'], 'addDay' | 'addStop' | 'moveStop' | 'removeStop'>
+type PlanActions = Pick<ReturnType<typeof useTrip>['actions'], 'addDay' | 'addStop' | 'moveStop' | 'removeStop'> & { renameDay?: (id: string, title: string, previous: string) => void }
 const PlanControls = createContext<PlanActions | null>(null)
 
 const STOP_ICONS: IconName[] = ['pin', 'food', 'coffee', 'camera', 'mountain', 'car', 'home', 'ticket']
@@ -87,13 +87,16 @@ function DayCard({ day, stops, onAdd }: { day: Day; stops: Stop[]; onAdd: () => 
   return (
     <section ref={setNodeRef} className={`w-full shrink-0 rounded-card bg-cream p-4 shadow-card transition sm:w-[340px] ${isOver ? 'ring-2 ring-sea' : ''}`}>
       <header className="mb-3 flex items-baseline justify-between">
-        <div><div className="text-xs font-semibold uppercase tracking-wide text-sunset">day {day.n}</div><div className="text-lg font-semibold lowercase">{day.title}</div></div>
-        <div className="text-xs text-ink/55">{day.date}</div>
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-semibold uppercase tracking-wide text-sunset">day {day.n}</div>
+          <DayTitle day={day} />
+        </div>
+        {day.date.toLowerCase() !== 'day ' + day.n && <div className="shrink-0 text-xs text-ink/55">{day.date}</div>}
       </header>
       <div className="flex gap-3">
         <RouteTrack count={stops.length} />
         <SortableContext items={stops.map((s) => s.id)} strategy={verticalListSortingStrategy}>
-          <ul className="min-h-12 flex-1 space-y-2">{stops.map((s) => <SortableStop key={s.id} stop={s} />)}</ul>
+          <ul className="min-h-12 min-w-0 flex-1 space-y-2">{stops.map((s) => <SortableStop key={s.id} stop={s} />)}</ul>
         </SortableContext>
       </div>
       <button onClick={onAdd} className="mt-3 w-full rounded-pill bg-sun py-2 text-sm font-semibold lowercase text-ink/70 hover:bg-sea hover:text-cream">+ add stop</button>
@@ -101,10 +104,35 @@ function DayCard({ day, stops, onAdd }: { day: Day; stops: Stop[]; onAdd: () => 
   )
 }
 
+function DayTitle({ day }: { day: Day }) {
+  const { renameDay } = useContext(PlanControls)!
+  const [draft, setDraft] = useState<{ previous: string; value: string } | null>(null)
+  if (!renameDay) return <h3 className="truncate text-lg font-semibold lowercase">{day.title}</h3>
+  return (
+    <input
+      aria-label={`Rename day ${day.n}`}
+      title={day.title}
+      value={draft?.value ?? day.title}
+      maxLength={200}
+      className="w-full min-w-0 rounded-md bg-transparent text-lg font-semibold lowercase hover:bg-white/50 focus:bg-white"
+      onChange={(e) => setDraft({ previous: draft?.previous ?? day.title, value: e.target.value })}
+      onBlur={() => {
+        const value = draft?.value.trim()
+        if (draft && value && value !== draft.previous) renameDay(day.id, value, draft.previous)
+        setDraft(null)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur()
+        if (e.key === 'Escape') setDraft(null)
+      }}
+    />
+  )
+}
+
 function SortableStop({ stop }: { stop: Stop }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: stop.id })
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.3 : 1 }} {...attributes} {...listeners} className="touch-manipulation">
+    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.3 : 1 }} {...attributes} {...listeners} className="min-w-0 touch-manipulation">
       <StopRow stop={stop} />
     </li>
   )
@@ -113,16 +141,16 @@ function SortableStop({ stop }: { stop: Stop }) {
 function StopRow({ stop, floating }: { stop: Stop; floating?: boolean }) {
   const actions = useContext(PlanControls)!
   return (
-    <div className={`group flex items-center gap-3 rounded-2xl bg-white p-3 ${floating ? 'shadow-float' : ''}`}>
+    <div className={`group flex min-w-0 items-center gap-3 rounded-2xl bg-white p-3 ${floating ? 'shadow-float' : ''}`}>
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sea text-cream"><Icon name={stop.icon} size={18} /></span>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-semibold lowercase">{stop.title}</div>
+        <div className="text-sm font-semibold lowercase [overflow-wrap:anywhere]">{stop.title}</div>
         {(stop.time || stop.sub) && (
-          <div className="truncate text-xs text-ink/55">{[stop.time, stop.sub].filter(Boolean).join(' · ')}</div>
+          <div className="text-xs text-ink/55 [overflow-wrap:anywhere]">{[stop.time, stop.sub].filter(Boolean).join(' · ')}</div>
         )}
       </div>
       {!floating && (
-        <button onPointerDown={(e) => e.stopPropagation()} onClick={() => actions.removeStop(stop.id)} aria-label={`remove ${stop.title}`} className="rounded-full p-1 text-ink/35 hover:bg-ink/10 hover:text-ink sm:opacity-0 sm:group-hover:opacity-100">
+        <button onPointerDown={(e) => e.stopPropagation()} onClick={() => actions.removeStop(stop.id)} aria-label={`remove ${stop.title}`} className="shrink-0 rounded-full p-1 text-ink/35 hover:bg-ink/10 hover:text-ink sm:opacity-0 sm:group-hover:opacity-100">
           <Icon name="close" size={14} />
         </button>
       )}

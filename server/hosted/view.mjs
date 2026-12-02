@@ -62,6 +62,7 @@ export function boardView(doc, identity, { guest = false } = {}) {
         items: checklistItems(doc, w).map((i) => ({
           id: i.id,
           text: i.text,
+          url: w.source?.itineraryBookings && /^https:\/\/www\.google\.com\/search\?q=[^&]+$/.test(i.url ?? '') ? i.url : undefined,
           done: !!map('checks').get(w.id + '|' + i.id),
         })),
       }

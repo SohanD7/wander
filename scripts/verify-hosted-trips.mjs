@@ -263,6 +263,7 @@ try {
   assert.ok(await manualPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await manualPage.getByRole('link', { name: 'How it works' }).click()
   await manualPage.getByRole('link', { name: 'Wanda AI' }).click()
+  assert.equal(await manualPage.getByRole('link', { name: '+1 (619) 218-3598' }).getAttribute('href'), 'sms:+16192183598')
   await manualPage.getByRole('button', { name: 'Join via group invite' }).click()
   await manualPage.getByLabel('Invite link').fill(link(A))
   await manualPage.getByRole('button', { name: 'Open invite' }).click()
@@ -411,6 +412,16 @@ try {
   await observer.getByLabel('what', { exact: true }).fill('Harbor walk')
   await observer.getByRole('button', { name: 'add stop', exact: true }).click()
   await page.getByText('Harbor walk').waitFor()
+  const titleInput = page.getByRole('textbox', { name: 'Rename day 1' })
+  await titleInput.fill('Harbor day')
+  await titleInput.press('Enter')
+  await observer.waitForFunction(() => document.querySelector('input[aria-label="Rename day 1"]').value === 'Harbor day')
+  const stopBounds = await page.getByText('Harbor walk').evaluate((label) => {
+    const row = label.closest('li')
+    return [row.getBoundingClientRect().right, row.closest('section').getBoundingClientRect().right]
+  })
+  assert.ok(stopBounds[0] <= stopBounds[1], 'Itinerary stops must fit inside the day card')
+
   await page.getByRole('link', { name: 'trip space' }).click()
   assert.equal(await page.getByRole('button', { name: 'plan it for me' }).count(), 0)
   assert.equal(await observer.getByText('Acropolis walk').count(), 0)
